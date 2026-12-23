@@ -100,6 +100,27 @@ export function people(scene,world,count,above=false){
       if(i===0){mesh[k].instanceColor.array.set(colors[k].subarray(0,3));mesh[k].instanceColor.needsUpdate=true}
     }
   }
+  // What each part needs when it is drawn, and whose colour each slot holds.
+  const LIMB={legL:1,legR:2,armL:3,cuffL:3,armR:4,cuffR:4}
+  const recs=order.map(k=>({k,m:mesh[k],at:places[k],limb:LIMB[k]||0,col:colors[k],own:new Int32Array(N).fill(-1),hi:0}))
+  const lacks=(p,k)=>(k==='bag'&&p.nobag)||(worn.has(k)&&!p.jacket)||(extras.has(k)&&!p[k])
+  function tint(t,slot,i){
+    if(!t.col||t.own[slot]===i)return
+    const a=t.col,b=t.m.instanceColor.array
+    t.own[slot]=i;b[slot*3]=a[i*3];b[slot*3+1]=a[i*3+1];b[slot*3+2]=a[i*3+2];t.hi=max(t.hi,slot+1)
+  }
+  // Someone upright on their feet: the part matrices are written out directly.
+  function stand(i,p,far){
+    const kit=far?p.few??=recs.filter(t=>!lacks(p,t.k)&&!small.has(t.k)):p.kit??=recs.filter(t=>!lacks(p,t.k))
+    const w=one.x,c=cos(p.yaw)*w,s=sin(p.yaw)*w,a=p.amp*sin(p.phase)
+    for(const t of kit){
+      const [x,y,z]=t.at,o=t.limb,b=o?o===1?a:o===2?-a:o===3?p.armL??-a*.8:p.armR??a*.8:0,cb=b?cos(b):1,sb=b?sin(b):0,slot=t.m.count++,m=t.m.instanceMatrix.array,e=slot*16
+      m[e]=c;m[e+1]=0;m[e+2]=-s;m[e+3]=0;m[e+4]=s*sb;m[e+5]=cb*w;m[e+6]=c*sb;m[e+7]=0;m[e+8]=s*cb;m[e+9]=-sb*w;m[e+10]=c*cb;m[e+11]=0
+      m[e+12]=p.x+c*x+s*z;m[e+13]=p.y+y*w;m[e+14]=p.z-s*x+c*z;m[e+15]=1
+      tint(t,slot,i)
+    }
+    if(!far)local.makeScale(w,1,w).setPosition(p.x,p.y+.04,p.z).toArray(blob.instanceMatrix.array,blob.count++*16)
+  }
   const zero=new T.Matrix4().makeScale(0,0,0),bend={}
   // pose: x,y,z, yaw, pitch/roll tumble, stride phase, and the two arm angles
   function pose(i,p,hand,far=false){
@@ -109,8 +130,8 @@ export function people(scene,world,count,above=false){
     root.compose(v.set(p.x,p.y+lift*(p.drop??1),p.z),q,one)
     const s=p.amp*sin(p.phase)
     bend.legL=p.legL??s;bend.legR=p.legR??-s;bend.armL=bend.cuffL=p.armL??-s*.8;bend.armR=bend.cuffR=p.armR??s*.8
-    for(const k of order){
-      const gone=(k==='bag'&&p.nobag)||(worn.has(k)&&!p.jacket)||(extras.has(k)&&!p[k]),m=mesh[k]
+    for(const t of recs){
+      const k=t.k,gone=lacks(p,k),m=t.m
       if(i&&(gone||(far&&small.has(k))))continue
       const slot=i?m.count++:0
       if(gone){m.setMatrixAt(0,zero);m.instanceMatrix.addUpdateRange(0,16);m.instanceMatrix.needsUpdate=true;continue}
@@ -121,7 +142,7 @@ export function people(scene,world,count,above=false){
       local.premultiply(root)
       if(k==='armR'&&hand)hand.copy(local)
       local.toArray(m.instanceMatrix.array,slot*16)
-      if(i){const a=colors[k];if(a){const b=m.instanceColor.array;b[slot*3]=a[i*3];b[slot*3+1]=a[i*3+1];b[slot*3+2]=a[i*3+2]}}
+      if(i)tint(t,slot,i)
       else{m.instanceMatrix.addUpdateRange(0,16);m.instanceMatrix.needsUpdate=true}
     }
     const g=i===0||p.state==='fly'||p.state==='down'?world.floorAt(p.x,p.z,p.y+.5):p.y,r=max(.2,1-(p.y-g)*.12)
@@ -144,12 +165,13 @@ export function people(scene,world,count,above=false){
     else more.push(line(at(8),at(i%2?41:31)))
   }
   for(const {points,kind} of [...world.routes,...more]){
-    if(kind==='road')continue
+    // On campus the roads are walked as well, over their whole width.
+    const road=kind==='road',gap=road?4:1.6
     let prev=-1
     for(let i=0;i<points.length;i++){
       const [x,,z]=points[i],n=nodes.length
-      if(prev>=0&&hypot(nodes[prev].x-x,nodes[prev].z-z)<1.6&&i<points.length-1)continue
-      nodes.push({x,z,to:[]})
+      if(prev>=0&&hypot(nodes[prev].x-x,nodes[prev].z-z)<gap&&i<points.length-1)continue
+      nodes.push({x,z,road,to:[]})
       if(prev>=0){nodes[n].to.push(prev);nodes[prev].to.push(n)}
       prev=n
       const k=key(x,z);if(!bucket.has(k))bucket.set(k,[]);bucket.get(k).push(n)
@@ -171,10 +193,27 @@ export function people(scene,world,count,above=false){
   }
   {
     const part=nodes.map(()=>-1),mark=(n,id)=>{const l=[n];while(l.length){const i=l.pop();if(part[i]===id)continue;part[i]=id;l.push(...nodes[i].to)}}
+    const tie=(n,m)=>{nodes[n].to.push(m);nodes[m].to.push(n)}
+    // From a walk onto the road beside it, and across, every few steps.
+    nodes.forEach((a,n)=>{
+      if(a.road||n%5&&a.to.length>1)return
+      let best=9,at=-1
+      for(let i=-3;i<4;i++)for(let k=-3;k<4;k++)for(const m of bucket.get(key(a.x,a.z)+i+1000*k)??[])if(nodes[m].road&&!a.to.includes(m)){
+        const d=hypot(nodes[m].x-a.x,nodes[m].z-a.z);if(d<best&&clear(a,nodes[m])){best=d;at=m}
+      }
+      if(at>=0)tie(n,at)
+    })
     nodes.forEach((a,n)=>{if(part[n]<0)mark(n,n)})
     for(let n=0;n<nodes.length;n++)if(nodes[n].to.length<2){
       const a=nodes[n],near=nodes.map((b,m)=>[hypot(b.x-a.x,b.z-a.z),m]).filter(([d,m])=>d<24&&part[m]!==part[n]).sort((u,v)=>u[0]-v[0]).slice(0,12).find(([,m])=>clear(a,nodes[m]))
-      if(near){a.to.push(near[1]);nodes[near[1]].to.push(n);mark(near[1],part[n])}
+      if(near){tie(n,near[1]);mark(near[1],part[n])}
+    }
+    // An end beside another stretch of the same network opens onto it.
+    for(let n=0;n<nodes.length;n++)if(nodes[n].to.length<2){
+      const a=nodes[n],known=new Set([n]);let rim=[n]
+      for(let k=0;k<6;k++){rim=rim.flatMap(i=>nodes[i].to).filter(i=>!known.has(i));for(const i of rim)known.add(i)}
+      const near=nodes.map((b,m)=>[hypot(b.x-a.x,b.z-a.z),m]).filter(([d,m])=>d<14&&!known.has(m)).sort((u,v)=>u[0]-v[0]).slice(0,8).find(([,m])=>clear(a,nodes[m]))
+      if(near)tie(n,near[1])
     }
   }
   // The open plaza has no mapped walks, so give it two rings to stroll around.
@@ -187,7 +226,9 @@ export function people(scene,world,count,above=false){
       if(i%3===0&&near&&near[0]<40){a.to.push(near[1]);nodes[near[1]].to.push(first+i)}
     }
   }
-  const usable=nodes.map((n,i)=>i).filter(i=>nodes[i].to.length&&insidePoly(nodes[i].x,nodes[i].z,world.border)&&!world.blocked(nodes[i].x,world.groundAt(nodes[i].x,nodes[i].z)+1,nodes[i].z))
+  // Nobody leaves the campus.
+  const home=nodes.map(n=>insidePoly(n.x,n.z,world.border));nodes.forEach(n=>n.to=n.to.filter(m=>home[m]))
+  const usable=nodes.map((n,i)=>i).filter(i=>nodes[i].to.length&&home[i]&&!world.blocked(nodes[i].x,world.groundAt(nodes[i].x,nodes[i].z)+1,nodes[i].z))
   const students=[]
   let out=students // those who are out and about
   // How many people stand in each 9 m square; new arrivals and turnings favour the empty ones.
@@ -272,19 +313,26 @@ export function people(scene,world,count,above=false){
       if(!world.blocked(x,s.y+1,z)&&abs(world.groundAt(x,z)-s.y)<.6){s.x=x;s.z=z}
     }
   }
-  let count9=0,frozen=0
+  let count9=0,frozen=0,tick=0,push=0
+  const all=[...Object.values(mesh),blob]
   function update(dt,px,pz,lx=0,lz=0,cam){
     if((count9-=dt)<0){count9=.6;census()}
     frozen=max(0,frozen-dt)
-    if(!frozen)apart(dt)
+    tick++;push+=dt
+    if(!frozen&&tick&1){apart(push);push=0}
+    const whole=dt
     for(const s of out){
+      // Walkers who are out of sight or far away take one long step now and then.
+      dt=whole
+      if(s.state==='walk'&&!frozen){s.debt=(s.debt||0)+dt;if(tick+s.i&s.rest)continue;dt=min(.25,s.debt)}
+      s.debt=0
       if(frozen&&s.state!=='fly'&&s.state!=='down'){s.amp=.05;s.armL=s.armR=-2.9}
       else if(s.state==='walk'){
         s.armL=s.armR=undefined
         const n=nodes[s.goal],a=nodes[s.from],l=hypot(n.x-a.x,n.z-a.z)||1
-        const gx=n.x-(n.z-a.z)/l*s.side,gz=n.z+(n.x-a.x)/l*s.side,dx=gx-s.x,dz=gz-s.z
+        const side=s.side*(n.road&&a.road?1.35:1),gx=n.x-(n.z-a.z)/l*side,gz=n.z+(n.x-a.x)/l*side,dx=gx-s.x,dz=gz-s.z
         if(hypot(dx,dz)<.7){
-          const ways=n.to.filter(m=>m!==s.from&&insidePoly(nodes[m].x,nodes[m].z,world.border))
+          const ways=n.to.filter(m=>m!==s.from)
           const old=s.from;s.from=s.goal
           // At a junction the emptier way is likelier.
           let sum=0;const odds=ways.map(m=>sum+=1/(1+full(nodes[m]))**2),r=random()*sum
@@ -335,16 +383,20 @@ export function people(scene,world,count,above=false){
     const eye=cam?.position
     if(cam)frustum.setFromProjectionMatrix(clip.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
     for(const s of out){
-      let d=0
+      let d=0;s.rest=3
       if(cam){
         d=hypot(s.x-eye.x,s.y+1-eye.y,s.z-eye.z)
         if((!above&&(d<1.9||d>300))||!frustum.intersectsSphere(ball.set(v.set(s.x,s.y+1,s.z),1.8)))continue
       }
-      pose(s.i,s,null,above?tiny:d>48)
+      const far=above?tiny:d>48
+      s.rest=above?tiny?1:0:d>90?1:0
+      if(s.tx||s.tz||s.state==='fly'||s.state==='down')pose(s.i,s,null,far);else stand(s.i,s,far)
     }
-    for(const m of [...Object.values(mesh),blob])for(const [a,w] of [[m.instanceMatrix,16],[m.instanceColor,3]])if(a){a.clearUpdateRanges();a.addUpdateRange(0,m.count*w);a.needsUpdate=true}
+    for(const {instanceMatrix:a,count} of all){a.clearUpdateRanges();a.addUpdateRange(0,count*16);a.needsUpdate=true}
+    // Colours are sent only for slots that changed hands.
+    for(const t of recs)if(t.hi){const a=t.m.instanceColor;a.clearUpdateRanges();a.addUpdateRange(0,t.hi*3);a.needsUpdate=true;t.hi=0}
   }
   let solo=false,tiny=false
   const frustum=new T.Frustum(),clip=new T.Matrix4(),ball=new T.Sphere()
-  return {students,limit(n,scale=1,far=false){out=students.slice(0,n);one.setScalar(scale);tiny=far},alone(on){solo=on},get shown(){return mesh.torso.count},spot(p,a,b){const l=usable.filter(i=>{const d=hypot(nodes[i].x-p.x,nodes[i].z-p.z);return d>a&&d<b});return l.length?nodes[any(l)]:null},company,pose,dress,freeze(t){frozen=t},get frozen(){return frozen},knock,scare,chat,update,reset(){frozen=0;heads.clear();for(const s of students){place(s);s.armL=s.armR=undefined}},onSay(f){say=f},get graph(){return [nodes.length,usable.length,nodes.filter(n=>n.to.length<2).length]}}
+  return {students,layers(f){for(const m of all)f(m.layers)},limit(n,scale=1,far=false){out=students.slice(0,n);one.setScalar(scale);tiny=far},alone(on){solo=on},get shown(){return mesh.torso.count},spot(p,a,b){const l=usable.filter(i=>{const d=hypot(nodes[i].x-p.x,nodes[i].z-p.z);return d>a&&d<b});return l.length?nodes[any(l)]:null},company,pose,dress,freeze(t){frozen=t},get frozen(){return frozen},knock,scare,chat,update,reset(){frozen=0;heads.clear();for(const s of students){place(s);s.armL=s.armR=undefined}},onSay(f){say=f},get graph(){return [nodes.length,usable.length,nodes.filter(n=>n.to.length<2).length,nodes.filter(n=>n.road).length]}}
 }

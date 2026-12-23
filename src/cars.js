@@ -59,7 +59,15 @@ export function cars(scene,world,moving,parked){
         s.rush=max(0,(s.rush||0)-dt);s.wait=queue&&s.speed<.4?(s.wait||0)+dt:0
         if(s.wait>2){s.rush=4;s.wait=0}
         const stop=queue||(abs(player.y-s.y)<2&&ahead(player,6))
-        s.speed+=((stop?0:7*(1-min(.65,abs(off))))-s.speed)*min(1,dt*(stop?5:1.4))
+        // People walk on the road: the car slows to a crawl and they step aside.
+        let crowd=false
+        for(const o of students){
+          if(o.state!=='walk'||abs(o.x-s.x)>9||abs(o.z-s.z)>9||abs(o.y-s.y)>2||!ahead(o,8.5))continue
+          crowd=true
+          const k=(o.x-s.x)*cos(s.yaw)-(o.z-s.z)*sin(s.yaw)>0?1:-1,x=o.x+cos(s.yaw)*k*dt*1.9,z=o.z-sin(s.yaw)*k*dt*1.9
+          if(!world.blocked(x,o.y+1,z)){o.x=x;o.z=z}
+        }
+        s.speed+=((stop?0:(crowd?1.6:7)*(1-min(.65,abs(off))))-s.speed)*min(1,dt*(stop||crowd?5:1.4))
         s.yaw+=off*min(1,dt*s.speed*.45)
         s.x+=sin(s.yaw)*s.speed*dt;s.z+=cos(s.yaw)*s.speed*dt
         if(hypot(dx,dz)<2.6){

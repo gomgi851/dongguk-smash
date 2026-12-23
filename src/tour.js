@@ -18,7 +18,7 @@ export function makeTour({renderer,canvas,resize,campus:ground}){
   Object.assign(controls,{enabled:false,screenSpacePanning:false,minPolarAngle:.01,maxPolarAngle:PI*.435,enableDamping:true,dampingFactor:.13,maxZoom:12})
   const paper=document.createElement('canvas');paper.width=paper.height=512
   const ink=paper.getContext('2d'),back=new T.CanvasTexture(paper);back.colorSpace=T.SRGBColorSpace
-  let scene=null,light,crowd,walked=0,drawn=0,strings=[],on=false,dirty=false,move=null,aspect=1,minutes=930,playing=false,prev=0,fresh=true
+  let scene=null,light,crowd,walked=0,drawn=0,rested=0,strings=[],glows=[],still=null,on=false,dirty=false,move=null,aspect=1,minutes=930,playing=false,prev=0,fresh=true
   function build(){
     scene=new T.Scene();scene.background=back
     const model=campus()
@@ -46,7 +46,35 @@ export function makeTour({renderer,canvas,resize,campus:ground}){
       ink.fillStyle=g;ink.fillRect(0,0,512,512);back.needsUpdate=true
     })
     crowd=people(scene,ground,PEOPLE,true)
-    scene.traverse(o=>{if(o.name.startsWith('팔정도 연등'))strings.push(o)})
+    scene.traverse(o=>{if(o.name.startsWith('팔정도 연등'))strings.push(o);if(o.material?.transparent)glows.push(o);if(o.isLight)o.layers.enable(1)})
+    crowd.layers(l=>l.set(1));camera.layers.enable(1)
+  }
+  // While the camera rests only the people move. The campus is then drawn once, kept as a picture
+  // with its depth, and laid under them.
+  const flat=new T.MeshBasicMaterial({side:T.DoubleSide}),sheet=new T.Scene(),lens=new T.Camera(),cover=new T.ShaderMaterial({depthFunc:T.AlwaysDepth,toneMapped:false,uniforms:{map:{value:null},far:{value:null}},
+    vertexShader:'varying vec2 q;void main(){q=uv;gl_Position=vec4(position.xy,0.,1.);}',
+    fragmentShader:'uniform sampler2D map;uniform highp sampler2D far;varying vec2 q;void main(){gl_FragColor=texture2D(map,q);gl_FragDepth=texture2D(far,q).r;}'})
+  {const page=new T.Mesh(new T.PlaneGeometry(2,2),cover);page.frustumCulled=false;sheet.add(page)}
+  function forget(){if(still){still.map.dispose();still.deep.depthTexture.dispose();still.deep.dispose();still=null}}
+  function keep(){
+    const {x:w,y:h}=renderer.getDrawingBufferSize(new T.Vector2())
+    if(still?.w!==w||still.h!==h){
+      forget()
+      const map=new T.FramebufferTexture(w,h),deep=new T.WebGLRenderTarget(w,h,{minFilter:T.NearestFilter,magFilter:T.NearestFilter});deep.depthTexture=new T.DepthTexture(w,h,T.UnsignedIntType)
+      still={w,h,map,deep};cover.uniforms.map.value=map;cover.uniforms.far.value=deep.depthTexture
+    }
+    camera.layers.set(0)
+    renderer.render(scene,camera);renderer.copyFramebufferToTexture(still.map)
+    const lit=glows.filter(o=>o.visible);for(const o of lit)o.visible=false
+    scene.overrideMaterial=flat;renderer.setRenderTarget(still.deep);renderer.render(scene,camera)
+    renderer.setRenderTarget(null);scene.overrideMaterial=null;for(const o of lit)o.visible=true
+    camera.layers.enable(1);still.good=true
+  }
+  function overlay(){
+    renderer.render(sheet,lens)
+    renderer.autoClear=false;scene.background=null;camera.layers.set(1)
+    renderer.render(scene,camera)
+    renderer.autoClear=true;scene.background=back;camera.layers.enable(0)
   }
   const frameOf=([name,,,,w])=>name==='전경'?max(880/aspect,695):name==='남산학사'?max(w/1.78,86/aspect):name==='108계단'?max(w/1.78,90/aspect):max(w/1.78,w*.66/aspect)
   const mark=v=>[...$('#places').children].forEach((b,i)=>b.setAttribute('aria-pressed',views[i]===v))
@@ -71,7 +99,8 @@ export function makeTour({renderer,canvas,resize,campus:ground}){
     controls.minZoom=100/(max(880/aspect,695)*1.24);camera.updateProjectionMatrix();dirty=true
   }
   function clock(m){
-    minutes=m;$('#hour').value=m;$('#hour-text').textContent=String(floor(m/60)).padStart(2,'0')+':'+String(floor(m%60)).padStart(2,'0');dirty=true
+    if(floor(m)!==floor(minutes))dirty=true
+    minutes=m;$('#hour').value=m;$('#hour-text').textContent=String(floor(m/60)).padStart(2,'0')+':'+String(floor(m%60)).padStart(2,'0')
   }
   const play=k=>{playing=k;$('#hour-play').textContent=k?'멈춤':'재생'}
   controls.addEventListener('change',()=>dirty=true)
@@ -84,29 +113,33 @@ export function makeTour({renderer,canvas,resize,campus:ground}){
     get on(){return on},get crowd(){return crowd},get ready(){return !!scene},
     enter(){
       if(!scene)build()
-      on=controls.enabled=dirty=fresh=true;fit();clock(930);fly(views[0],true)
+      on=controls.enabled=dirty=fresh=true;if(still)still.good=false;fit();clock(930);fly(views[0],true)
     },
     leave(){
-      on=controls.enabled=false;move=null;play(false);resize()
+      on=controls.enabled=false;move=null;play(false);forget();resize()
       // The game gets the graphics memory back; a later visit fills it again.
       scene.traverse(o=>{o.geometry?.dispose();if(o.isInstancedMesh)o.dispose();if(o.shadow?.map){o.shadow.map.dispose();o.shadow.map=null}})
     },
-    // Nothing is drawn while nothing moves.
     frame(now,resized){
-      const dt=min(100,now-prev);prev=now
+      const real=now-prev,dt=min(100,real);prev=now
       if(resized)fit()
       if(playing)clock((minutes+dt*.012)%1440)
       if(move)animate(now);else controls.update()
-      // People alone need no more than thirty pictures a second.
-      if(!dirty&&now-drawn<32)return
-      dirty=false;drawn=now
+      // Walkers alone need no more than sixty pictures a second, a running clock thirty.
+      if(now-drawn<(playing&&!move?30:dirty?0:15))return
+      const moved=dirty||playing;dirty=false;drawn=now
       const span=100/camera.zoom
       camera.updateMatrixWorld()
       crowd.limit(Math.round(PEOPLE*share(minutes/60)),max(1,min(1.7,span/260)),span>240)
       crowd.update(min(.1,(now-walked)/1000),0,0,0,0,camera);walked=now
-      light(floor(minutes),controls.target,100/camera.zoom*max(aspect,1))
-      if(fresh){fresh=false;renderer.shadowMap.needsUpdate=true}
-      renderer.render(scene,camera)
+      if(moved||fresh){
+        light(floor(minutes),controls.target,span*max(aspect,1))
+        if(fresh){fresh=false;renderer.shadowMap.needsUpdate=true}
+        if(still)still.good=false
+        rested=now;renderer.render(scene,camera)
+      }else if(still?.good)overlay()
+      else if(now-rested>120){keep();overlay()}
+      else renderer.render(scene,camera)
     }
   }
 }

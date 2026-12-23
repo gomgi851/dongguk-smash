@@ -6,6 +6,9 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js'
 import {world as makeWorld,lighting,bounds,groundAt,buddha} from './world.js'
 import {effects,sounds,block,join,paint} from './fx.js'
 import {people} from './people.js'
+import {LineSegments2} from 'three/addons/lines/LineSegments2.js'
+import {LineSegmentsGeometry} from 'three/addons/lines/LineSegmentsGeometry.js'
+import {LineMaterial} from 'three/addons/lines/LineMaterial.js'
 import overview from './overview.jpg'
 import {makeTour} from './tour.js'
 import {roles,missions,gradeOf,TERMS,termName} from './roles.js'
@@ -704,6 +707,26 @@ function boot(){
   let left=LENGTH,timed=true,over=false,combo=0,comboTime=0,best=0,boost=0,source='',begun=false
   let mission=null,progress=0,done=0
   let term=1,renew=0;const works=[]
+  // The last few buildings are outlined, also through whatever stands in front of them.
+  const LAST=3,rims=new Map(),rimMat=new LineMaterial({color:0xff3d14,linewidth:4,transparent:true,depthTest:false,depthWrite:false,fog:false})
+  let few=false
+  function rim(s){
+    const p=[],lo=min(...s.poly.map(([x,z])=>groundAt(x,z)))+.3,hi=s.box.max.y+.4
+    s.poly.forEach(([x,z],i)=>{const [a,b]=s.poly[(i+1)%s.poly.length];p.push(x,lo,z,a,lo,b,x,hi,z,a,hi,b,x,lo,z,x,hi,z)})
+    const o=new LineSegments2(new LineSegmentsGeometry().setPositions(p),rimMat);o.frustumCulled=false;o.renderOrder=5;scene.add(o)
+    return o
+  }
+  function outline(){
+    const on=renew<=0&&total-razed<=LAST&&razed<total
+    if(on&&!few)toast(`남은 건물 ${total-razed}개`,'테두리가 있는 곳이에요')
+    few=on
+    if(on)rimMat.opacity=.7+.3*sin(time*5)
+    if(on||rims.size)for(const s of campus.buildings){
+      const show=on&&!s.fallen
+      if(show&&!rims.has(s))rims.set(s,rim(s))
+      if(rims.has(s))rims.get(s).visible=show
+    }
+  }
   const standing=s=>s.state!=='fly'
   const mult=()=>1+min(4,floor(combo/20)*.5)
   function bump(n){combo+=n;comboTime=3.2;best=max(best,combo);track('combo',combo)}
@@ -985,7 +1008,7 @@ function boot(){
     ctx.translate(160,160);ctx.scale(S*2,S*2);ctx.rotate(yaw+PI);ctx.translate(-me.x,-me.z)
     const path=p=>{ctx.beginPath();p.forEach(([x,z])=>ctx.lineTo(x,z));ctx.closePath()}
     path(campus.border);ctx.fillStyle='#f3e7cf';ctx.fill()
-    for(const s of campus.buildings){path(s.poly);const k=min(1,s.ruin/.7);ctx.fillStyle=k>=1?'#c9bda9':`rgb(${70+165*k},${84+20*k},${100-60*k})`;ctx.fill()}
+    for(const s of campus.buildings){path(s.poly);const k=min(1,s.ruin/.7);ctx.fillStyle=k>=1?'#c9bda9':`rgb(${70+165*k},${84+20*k},${100-60*k})`;ctx.fill();if(few&&!s.fallen){ctx.strokeStyle='#ff3d14';ctx.lineWidth=7;ctx.stroke()}}
     ctx.fillStyle='#e8571a';for(const s of crowd.students)ctx.fillRect(s.x-1,s.z-1,2.4,2.4)
     ctx.fillStyle='#12a150';for(const it of items)if(it.o.visible){ctx.beginPath();ctx.arc(it.o.position.x,it.o.position.z,4,0,7);ctx.fill()}
     ctx.fillStyle='#2c6fb3';for(const c of traffic.list)if(c.state!=='gone')ctx.fillRect(c.x-2,c.z-2,4,4)
@@ -1174,7 +1197,7 @@ function boot(){
     spent=0
     time+=dt;cool-=dt;swing+=dt
     if(firing&&cool<=0){me.left=!me.left;attack()}
-    move(dt);flyShots(dt);wonders(dt);stampede(dt);settle(dt);crumble();timber(dt);rules(dt)
+    move(dt);flyShots(dt);wonders(dt);stampede(dt);settle(dt);crumble();timber(dt);rules(dt);outline()
     traffic.update(dt,me,crowd.students,(s,x,z)=>crowd.knock(s,x,z,9))
     crowd.company(dt,me.x,me.z,sin(yaw),cos(yaw),touch?18:38);crowd.update(dt,me.x,me.z,sin(yaw),cos(yaw),camera);fx.update(dt,renderer.domElement.height*.8,camera)
   }
