@@ -81,6 +81,22 @@ function tiles(m,size=130){
     return o
   })
 }
+// A lighter tree for the distance: only its largest faces, swollen to close the gaps.
+function sparse(geo,keep,swell){
+  const src=geo.index?geo.toNonIndexed():geo,p=src.attributes.position.array,n=p.length/9,size=[]
+  for(let t=0;t<n;t++){
+    const q=t*9,ax=p[q+3]-p[q],ay=p[q+4]-p[q+1],az=p[q+5]-p[q+2],bx=p[q+6]-p[q],by=p[q+7]-p[q+1],bz=p[q+8]-p[q+2]
+    size.push([hypot(ay*bz-az*by,az*bx-ax*bz,ax*by-ay*bx),t])
+  }
+  const list=size.sort((a,b)=>b[0]-a[0]).slice(0,keep).map(s=>s[1]),out=new T.BufferGeometry()
+  for(const [k,a] of Object.entries(src.attributes)){
+    const w=a.itemSize*3,o=new a.array.constructor(list.length*w)
+    list.forEach((t,i)=>o.set(a.array.subarray(t*w,t*w+w),i*w))
+    if(k==='position')for(let i=0;i<o.length;i+=9)for(let c=0;c<3;c++){const m=(o[i+c]+o[i+c+3]+o[i+c+6])/3;for(let j=0;j<9;j+=3)o[i+c+j]=m+(o[i+c+j]-m)*swell}
+    out.setAttribute(k,new T.BufferAttribute(o,a.itemSize,a.normalized))
+  }
+  return out
+}
 export function world(){
   const model=campus(),group=new T.Group(),polys=new Map(buildings.map(b=>[b[0],b[2]]))
   const parts=new Map(),still=[],woods=[]
@@ -134,7 +150,7 @@ export function world(){
   // Regroup trees by zone so that those out of view are skipped.
   const trees=[],matrix=new T.Matrix4(),tint=new T.Color(),grid=new Map()
   for(const m of woods){
-    const zones=new Map(),bush=m.name==='관목'
+    const zones=new Map(),bush=m.name==='관목',steps=[m.geometry,sparse(m.geometry,120,1.35),sparse(m.geometry,44,1.9)]
     for(let i=0;i<m.count;i++){
       m.getMatrixAt(i,matrix)
       const e=matrix.elements,key=floor(e[12]/60)+','+floor(e[14]/60)
@@ -153,7 +169,7 @@ export function world(){
         if(!grid.has(g))grid.set(g,[])
         grid.get(g).push(t)
       })
-      piece.userData.reach=bush?115:m.name==='소나무'?260:300
+      piece.userData.steps=steps;piece.userData.reach=bush?115:m.name==='소나무'?260:300
       piece.computeBoundingSphere();piece.boundingSphere.radius+=8
       group.add(piece)
     }
@@ -162,10 +178,12 @@ export function world(){
   const near=(s,x,z)=>x>=s.box.min.x&&x<=s.box.max.x&&z>=s.box.min.z&&z<=s.box.max.z
   // Picks the light version of far structures and skips what the haze hides anyway.
   const drawn=group.children.map(m=>{if(!m.geometry.boundingSphere)m.geometry.computeBoundingSphere();return [m,m.isInstancedMesh?m.boundingSphere:m.geometry.boundingSphere,m.userData.reach||345,structures.find(s=>s.mesh===m)]})
-  function thin(p,near=85,k=1){
+  function thin(p,near=60,k=1){
     for(const [m,b,reach,s] of drawn){
-      m.visible=b.center.distanceTo(p)-b.radius<reach*k
-      if(s&&s.far!==s.geometry){const g=s.box.distanceToPoint(p)>near*k?s.far:s.geometry;if(m.geometry!==g)m.geometry=g}
+      const d=b.center.distanceTo(p)-b.radius,steps=m.userData.steps
+      m.visible=d<reach*k
+      if(steps){const g=steps[d<22*min(1,k)?0:d<75*min(1,k)?1:2];if(m.geometry!==g)m.geometry=g}
+      if(s&&s.far!==s.geometry){const q=s.box.distanceToPoint(p)/min(1,k),g=q>near*2.4?s.distant:q>near?s.far:s.geometry;if(m.geometry!==g)m.geometry=g}
     }
   }
   return {
@@ -205,14 +223,20 @@ vec3 c=mix(vec3(.904,.737,.565),vec3(.33,.55,.83),smoothstep(-.02,.55,h));gl_Fra
 }`}))
   dome.renderOrder=-1;dome.frustumCulled=false;scene.add(dome)
   let last=0,lx=1e9,lz=1e9,stale=true
+  let wide=0
   return {
     refresh(){stale=true},
+    // k: 0 on the ground, 1 at the highest viewpoint.
+    reach(k){
+      scene.fog.near=100+k*260;scene.fog.far=345+k*520;dome.scale.setScalar(1+k)
+      if(abs(k-wide)>.12||(k===0&&wide)){wide=k;const c=sun.shadow.camera,r=75+k*130;c.left=c.bottom=-r;c.right=c.top=r;c.updateProjectionMatrix();stale=true}
+    },
     // Only the still world casts mapped shadows, so the map is redrawn when it changes.
     update(p,now){
       dome.position.copy(p)
-      if(!(stale||hypot(p.x-lx,p.z-lz)>9)||now-last<420)return
+      if(!(stale||hypot(p.x-lx,p.z-lz)>9)||now-last<1000)return
       last=now;lx=p.x;lz=p.z;stale=false
-      sun.target.position.copy(p);sun.position.copy(p).addScaledVector(dir,210)
+      sun.target.position.set(p.x,min(p.y,groundAt(p.x,p.z)+6),p.z);sun.position.copy(sun.target.position).addScaledVector(dir,210)
       renderer.shadowMap.needsUpdate=true
     }
   }

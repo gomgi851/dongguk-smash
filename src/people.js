@@ -3,6 +3,7 @@ import * as T from 'three'
 import {block,join} from './fx.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {insidePoly} from './smash.js'
+import {talks,eyes,toRole,ruins,cries,guardLines} from './roles.js'
 const {random,sin,cos,PI,floor,hypot,atan2,min,max,abs}=Math
 const rnd=(a,b)=>a+(b-a)*random(),any=a=>a[floor(random()*a.length)]
 const white=0xffffff
@@ -21,6 +22,14 @@ const parts={
 const cuff=join([block(.155,.11,.175,0,-.42,0,0x121214),block(.16,.018,.18,0,-.395,0,white),block(.16,.018,.18,0,-.445,0,white)])
 parts.cuffL=[cuff,[.31,1.36,0]];parts.cuffR=[cuff,[-.31,1.36,0]]
 parts.collar=[join([block(.3,.09,.3,0,.035,0,0x121214),block(.31,.016,.31,0,.02,0,white),block(.31,.016,.31,0,.055,0,white)]),[0,1.36,0]]
+// Lab coats and suits, and what else tells the three roles apart.
+parts.coat=[join([block(.5,.62,.3,0,-.02,-.004,white),block(.5,.34,.04,0,-.49,-.135,white),block(.12,.34,.3,-.19,-.49,-.004,white),block(.12,.34,.3,.19,-.49,-.004,white),block(.16,.5,.012,0,.05,.149,0xe9edf2)]),[0,1.1,0]]
+parts.tie=[join([block(.07,.4,.02,0,.03,.163,white),block(.1,.07,.03,0,.26,.163,white)]),[0,1.1,0]]
+parts.glasses=[join([block(.13,.1,.02,-.085,.2,.186,0x1b1b20),block(.13,.1,.02,.085,.2,.186,0x1b1b20),block(.09,.06,.022,-.085,.2,.188,0xcfe6f2),block(.09,.06,.022,.085,.2,.188,0xcfe6f2),block(.05,.02,.02,0,.21,.186,0x1b1b20)]),[0,1.42,0]]
+parts.tired=[join([block(.09,.03,.02,-.085,.145,.177,0x8f6d78),block(.09,.03,.02,.085,.145,.177,0x8f6d78)]),[0,1.42,0]]
+parts.messy=[join([block(.12,.16,.12,-.12,.48,-.02,white),block(.1,.13,.1,.1,.47,.06,white),block(.13,.1,.12,.04,.48,-.12,white)]),[0,1.42,0]]
+parts.cap=[join([block(.42,.13,.42,0,.43,0,0x1d2c4d),block(.4,.03,.18,0,.375,.25,0x10182b),block(.08,.07,.02,0,.43,.215,0xf6c84c)]),[0,1.42,0]]
+const extras=new Set(['coat','tie','glasses','tired','messy','cap'])
 function jacketArt(){
   const c=document.createElement('canvas');c.width=1024;c.height=640
   const g=c.getContext('2d'),gold='#c79a3c'
@@ -63,19 +72,11 @@ function jacketGeometry(){
 const tops=[0xf2ede2,0x2d3a55,0x8a9a78,0xc9c4ba,0x3a3a3f,0xb34a3a,0x6d87a8,0xd9b46a,0xe8661f,0xe8661f,0x5b4636]
 const pants=[0x33384a,0x23242a,0x7b8ba6,0xb9a888,0x52504c],hairs=[0x1d1715,0x2b1d17,0x4b2f20,0x171718,0x7a4d2a]
 const skins=[0xffd9b8,0xf6c79f,0xe9b48a],bags=[0x23242a,0x5a6a52,0x374766,0xd8d0c0,0x9a3d2e]
-const cries=['아야!','과제 파일!!','내 아메리카노!','교수님 살려주세요','출석은요?!','으악!','학점보다 아프다','저 신입생이에요!','내 노트북!!','시험 끝났는데!']
 const panic=['뭐야 뭐야','도망쳐!','이거 실화냐','에타에 올려!','건물이…?!']
 const cheer=['휴강이다!!','종강이다!!','등록금 돌려줘!','와 과제 없다!']
 
-const talks=['오늘 학식 뭐야?','팔정도에서 만나자','아 과제 하기 싫다','다음 수업 신공학관이래','108계단 또 올라가야 돼?','중도 자리 있을까','시험 범위 어디까지야?','교수님 휴강 안 하시나',
-  '커피 마시러 갈래?','과잠 예쁘지?','수강신청 망했어','팀플 조장 누구야…','만해광장에서 공연한대','졸업은 언제 하지','오늘 공강이다!','에타 봤어?','상록원 줄 엄청 길던데','단풍 진짜 예쁘다',
-  '충무로역까지 뛰자','남산 산책 갈 사람','지각이다 지각','출석 불렀어?','학점 좀 올려 주세요','코끼리상 앞에서 사진 찍자','나 어제 밤샜어','동아리 들었어?']
-const eyes={fist:['저 사람 왜 주먹 쥐고 있어?','눈 마주치지 마…'],bat:['야구부인가?','배트는 왜 들고 다녀…'],hammer:['저 망치 진짜야?','공사하시는 분인가 봐'],rocket:['저거 바주카 아니야?!','학교에 저걸 왜 가져와'],
-  book:['전공책 두께 봐…','저 책 3만 8천 원이던데'],mega:['총학생회인가?','귀 막아!'],laser:['공대 졸업작품인가?','저거 레이저야?'],swarm:['불꽃축제 해?','등에 멘 거 뭐야…'],hole:['물리학과인가 봐','저 까만 거 뭐야?'],meteor:['F… 설마 내 거?','성적표 들고 있어, 도망쳐']}
-const ruins=['건물 무너진 거 봤어?','그럼 우리 수업은?','비대면으로 바뀌려나','휴강 공지 떴어?','등록금으로 고치는 거 아니지?']
-
-export function people(scene,world,count){
-  const N=count+1,mesh={},root=new T.Matrix4(),local=new T.Matrix4(),q=new T.Quaternion(),e=new T.Euler(),v=new T.Vector3(),one=new T.Vector3(1,1,1),c=new T.Color()
+export function people(scene,world,count,guards=8){
+  const N=count+guards+1,mesh={},root=new T.Matrix4(),local=new T.Matrix4(),q=new T.Quaternion(),e=new T.Euler(),v=new T.Vector3(),one=new T.Vector3(1,1,1),c=new T.Color()
   const material=new T.MeshLambertMaterial({vertexColors:true})
   for(const [k,[geo]] of Object.entries(parts)){
     const m=mesh[k]=new T.InstancedMesh(geo,material,N)
@@ -88,31 +89,45 @@ export function people(scene,world,count){
   const disc=new T.CircleGeometry(.42,12).rotateX(-PI/2)
   const blob=new T.InstancedMesh(disc,new T.MeshBasicMaterial({color:0x2a1a24,transparent:true,opacity:.34,depthWrite:false}),N)
   blob.frustumCulled=false;scene.add(blob)
+  // Only figures in view are sent to the graphics card, packed from slot 1; slot 0 is the player.
+  const colors={},plain=new Set(['face','cuffL','cuffR','collar','glasses','tired','cap','jacket']),small=new Set(['face','cuffL','cuffR','collar','tie','glasses','tired','messy'])
+  for(const k in mesh){mesh[k].count=1;mesh[k].instanceMatrix.setUsage(T.DynamicDrawUsage);if(!plain.has(k)){colors[k]=new Float32Array(N*3);mesh[k].setColorAt(0,c.set(white));mesh[k].instanceColor.setUsage(T.DynamicDrawUsage)}}
+  blob.count=1;blob.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  const order=Object.keys(places)
   function dress(i,look){
-    for(const [k,h] of Object.entries({torso:look.top,armL:look.sleeve||look.top,armR:look.sleeve||look.top,legL:look.pants,legR:look.pants,hair:look.hair,head:look.skin,face:white,bag:look.bag,cuffL:white,cuffR:white,collar:white}))mesh[k].setColorAt(i,c.set(h))
+    for(const [k,h] of Object.entries({torso:look.top,armL:look.sleeve||look.top,armR:look.sleeve||look.top,legL:look.pants,legR:look.pants,hair:look.hair,head:look.skin,bag:look.bag,coat:look.coat||white,tie:look.tie||0x8a2f2a,messy:look.hair})){
+      c.set(h).toArray(colors[k],i*3)
+      if(i===0){mesh[k].instanceColor.array.set(colors[k].subarray(0,3));mesh[k].instanceColor.needsUpdate=true}
+    }
   }
+  const zero=new T.Matrix4().makeScale(0,0,0),bend={}
   // pose: x,y,z, yaw, pitch/roll tumble, stride phase, and the two arm angles
-  function pose(i,p,hand){
+  function pose(i,p,hand,far=false){
     q.setFromEuler(e.set(p.tx||0,p.yaw+(p.twist||0),p.tz||0,'YXZ'))
     // Tumble about the hips rather than the feet.
     const lift=p.tx||p.tz?.95:0
     root.compose(v.set(p.x,p.y+lift*(p.drop??1),p.z),q,one)
     const s=p.amp*sin(p.phase)
-    const turn={legL:p.legL??s,legR:p.legR??-s,armL:p.armL??-s*.8,armR:p.armR??s*.8}
-    turn.cuffL=turn.armL;turn.cuffR=turn.armR
-    for(const k in places){
-      const [x,y,z]=places[k],gone=(k==='bag'&&p.nobag)||(worn.has(k)&&!p.jacket)?0:1
-      const left=k==='armL'||k==='cuffL',right=k==='armR'||k==='cuffR'
-      if((left||right)&&p.swing)local.makeRotationFromEuler(e.set(turn[k],left?p.swing[0]:p.swing[1],left?p.swing[2]:p.swing[3],'YXZ')).setPosition(x,y-lift,z)
-      else local.makeRotationX(turn[k]||0).setPosition(x,y-lift,z)
-      if(!gone)local.makeScale(0,0,0)
+    bend.legL=p.legL??s;bend.legR=p.legR??-s;bend.armL=bend.cuffL=p.armL??-s*.8;bend.armR=bend.cuffR=p.armR??s*.8
+    for(const k of order){
+      const gone=(k==='bag'&&p.nobag)||(worn.has(k)&&!p.jacket)||(extras.has(k)&&!p[k]),m=mesh[k]
+      if(i&&(gone||(far&&small.has(k))))continue
+      const slot=i?m.count++:0
+      if(gone){m.setMatrixAt(0,zero);m.instanceMatrix.addUpdateRange(0,16);m.instanceMatrix.needsUpdate=true;continue}
+      const [x,y,z]=places[k],left=k==='armL'||k==='cuffL',right=k==='armR'||k==='cuffR'
+      if((left||right)&&p.swing)local.makeRotationFromEuler(e.set(bend[k],left?p.swing[0]:p.swing[1],left?p.swing[2]:p.swing[3],'YXZ')).setPosition(x,y-lift,z)
+      else if(bend[k])local.makeRotationX(bend[k]).setPosition(x,y-lift,z)
+      else local.makeTranslation(x,y-lift,z)
       local.premultiply(root)
       if(k==='armR'&&hand)hand.copy(local)
-      mesh[k].setMatrixAt(i,local)
+      local.toArray(m.instanceMatrix.array,slot*16)
+      if(i){const a=colors[k];if(a){const b=m.instanceColor.array;b[slot*3]=a[i*3];b[slot*3+1]=a[i*3+1];b[slot*3+2]=a[i*3+2]}}
+      else{m.instanceMatrix.addUpdateRange(0,16);m.instanceMatrix.needsUpdate=true}
     }
     const g=i===0||p.state==='fly'||p.state==='down'?world.floorAt(p.x,p.z,p.y+.5):p.y,r=max(.2,1-(p.y-g)*.12)
     local.makeScale(r,1,r).setPosition(p.x,g+.04,p.z)
-    blob.setMatrixAt(i,local)
+    if(!far)local.toArray(blob.instanceMatrix.array,(i?blob.count++:0)*16)
+    if(!i){blob.instanceMatrix.addUpdateRange(0,16);blob.instanceMatrix.needsUpdate=true}
   }
   // A walking graph from the diorama's mapped routes.
   const nodes=[],bucket=new Map(),key=(x,z)=>floor(x/4)+1000*floor(z/4)
@@ -132,10 +147,10 @@ export function people(scene,world,count){
     for(let i=-1;i<2;i++)for(let k=-1;k<2;k++)for(const m of bucket.get(key(a.x,a.z)+i+1000*k)??[])
       if(m!==n&&!a.to.includes(m)&&hypot(nodes[m].x-a.x,nodes[m].z-a.z)<3)a.to.push(m)
   })
-  // The open plaza has no mapped walks, so give it a ring to stroll around.
+  // The open plaza has no mapped walks, so give it two rings to stroll around.
   {
     const first=nodes.length,n=12
-    for(let i=0;i<n;i++)nodes.push({x:14+9*cos(i*PI/6),z:-7+7*sin(i*PI/6),to:[]})
+    for(let i=0;i<n;i++){const k=i%2?1:.55;nodes.push({x:14+13*k*cos(i*PI/6),z:-7+9*k*sin(i*PI/6),to:[]})}
     for(let i=0;i<n;i++){
       const a=nodes[first+i];a.to.push(first+(i+1)%n,first+(i+n-1)%n,first+(i+5)%n)
       const near=nodes.slice(0,first).map((q,m)=>[hypot(q.x-a.x,q.z-a.z),m]).sort((u,v)=>u[0]-v[0])[0]
@@ -144,27 +159,49 @@ export function people(scene,world,count){
   }
   const usable=nodes.map((n,i)=>i).filter(i=>nodes[i].to.length&&insidePoly(nodes[i].x,nodes[i].z,world.border)&&!world.blocked(nodes[i].x,world.groundAt(nodes[i].x,nodes[i].z)+1,nodes[i].z))
   const students=[]
-  function place(s,at=any(usable)){
+  // How many people stand in each 9 m square; new arrivals and turnings favour the empty ones.
+  const heads=new Map(),area=(x,z)=>floor(x/9)+500*floor(z/9),full=n=>heads.get(area(n.x,n.z))||0
+  function census(){heads.clear();for(const s of students)if(!s.guard){const k=area(s.x,s.z);heads.set(k,(heads.get(k)||0)+1)}}
+  // The emptiest of a few random spots.
+  function quiet(from){
+    let best=any(from),least=1e9
+    for(let k=0;k<14&&least>0;k++){const i=any(from),d=full(nodes[i]);if(d<least){least=d;best=i}}
+    const k=area(nodes[best].x,nodes[best].z);heads.set(k,(heads.get(k)||0)+1)
+    return best
+  }
+  const wide=()=>rnd(-2.6,2.6)
+  function place(s,at=quiet(usable)){
     const n=nodes[at]
-    Object.assign(s,{x:n.x+rnd(-1,1),z:n.z+rnd(-1,1),from:at,goal:any(n.to),state:'walk',tx:0,tz:0,t:0,phase:rnd(0,6),amp:.6,drop:1,side:rnd(-1.2,1.2),speed:rnd(1.1,1.8),vx:0,vy:0,vz:0,hits:0})
+    Object.assign(s,{x:n.x+rnd(-1.8,1.8),z:n.z+rnd(-1.8,1.8),from:at,goal:any(n.to),state:'walk',tx:0,tz:0,t:0,phase:rnd(0,6),amp:.6,drop:1,side:wide(),speed:rnd(.95,2.1),px:0,pz:0,vx:0,vy:0,vz:0,hits:0})
+    if(world.blocked(s.x,world.groundAt(s.x,s.z)+1,s.z)){s.x=n.x;s.z=n.z}
     s.y=world.groundAt(s.x,s.z)
   }
   // Start a good share of them around the plaza, where the player begins.
   const central=usable.filter(i=>hypot(nodes[i].x-15,nodes[i].z+2)<58)
   for(let i=0;i<count;i++){
-    const jacket=random()<.55,s={i:i+1,yaw:0,jacket,nobag:random()<(jacket?.85:.3)}
-    dress(i+1,{top:jacket?0x121214:any(tops),sleeve:jacket?0xf6f4ee:0,pants:any(pants),hair:any(hairs),skin:any(skins),bag:any(bags)})
-    place(s,central.length&&i<count*.45?any(central):any(usable));students.push(s)
+    // Mostly undergraduates, some graduate students in lab coats, a few professors.
+    const kind=random()<.8?'student':random()<.72?'grad':'prof',jacket=kind==='student'&&random()<.6,s={i:i+1,yaw:0,kind,jacket,nobag:kind!=='student'||random()<(jacket?.85:.3)}
+    if(kind==='grad')Object.assign(s,{coat:random()<.7,tired:true,messy:true,glasses:random()<.4})
+    if(kind==='prof')Object.assign(s,{coat:true,tie:true,glasses:random()<.8})
+    const suit=any([0x3b4256,0x5a4a3c,0x2f3336,0x6b6257])
+    dress(i+1,{top:jacket?0x121214:kind==='prof'?0xf2f0ea:any(tops),sleeve:jacket?0xf6f4ee:kind==='prof'?suit:s.coat?0xf4f5f2:0,coat:kind==='prof'?suit:0xf4f5f2,tie:any([0x8a2f2a,0x2f5a8a,0xe8571a]),
+      pants:kind==='prof'?0x2c3140:any(pants),hair:kind==='prof'?any([0x9a9a9e,0xc9c9cc,0x4a4543]):any(hairs),skin:any(skins),bag:any(bags)})
+    place(s,central.length&&i<count*.16?quiet(central):quiet(usable));students.push(s)
   }
-  dress(0,{top:0x121214,sleeve:0xf6f4ee,pants:0x23242a,hair:0x1d1715,skin:0xffd9b8,bag:0x23242a})
+  // Campus guards wait out of sight until they are called.
+  for(let i=0;i<guards;i++){
+    const s={i:count+1+i,guard:true,kind:'guard',yaw:0,nobag:true,cap:true,tie:true}
+    dress(s.i,{top:0x9db4cf,pants:0x1d2c4d,hair:0x2b2523,skin:0xeec39c,bag:white,tie:0x1d2c4d})
+    place(s);s.state='away';students.push(s)
+  }
   let say=()=>{}
   function knock(s,dx,dz,power,up=.6){
     const d=hypot(dx,dz)||1
-    Object.assign(s,{state:'fly',vx:dx/d*power+rnd(-1,1),vz:dz/d*power+rnd(-1,1),vy:power*up+rnd(0,2),t:0,spin:rnd(5,9)*(random()<.5?-1:1),roll:rnd(-4,4),bounced:false,drop:1})
+    Object.assign(s,{armL:undefined,armR:undefined,state:'fly',vx:dx/d*power+rnd(-1,1),vz:dz/d*power+rnd(-1,1),vy:power*up+rnd(0,2),t:0,spin:rnd(5,9)*(random()<.5?-1:1),roll:rnd(-4,4),bounced:false,drop:1})
     s.y+=.1
-    if(random()<.6)say(s,any(cries))
+    if(random()<.6)say(s,any(cries[s.kind]))
   }
-  const chat=(s,weapon,ruined)=>{const r=random();say(s,any(r<.3?eyes[weapon]:ruined&&r<.5?ruins:talks),true)}
+  const chat=(s,weapon,ruined,role)=>{const r=random();say(s,any(r<.25?eyes[weapon]:r<.42?toRole[role]:ruined&&r<.55?ruins:talks[s.kind]),true)}
   function scare(x,z,r,happy){
     let said=0
     for(const s of students){
@@ -182,25 +219,93 @@ export function people(scene,world,count){
     if((gather-=dt)>0)return
     gather=.25
     let near=0;const far=[]
-    for(const s of students){const d=hypot(s.x-px,s.z-pz);if(d<48)near++;else if(d>120&&s.state==='walk')far.push(s)}
+    for(const s of students){const d=hypot(s.x-px,s.z-pz);if(d<48)near++;else if(d>95&&s.state==='walk'&&!s.guard)far.push(s)}
     if(near>=want||!far.length)return
-    const spots=usable.filter(i=>{const dx=nodes[i].x-px,dz=nodes[i].z-pz,d=hypot(dx,dz);return d<58&&d>(dx*lx+dz*lz<0?12:40)})
-    if(spots.length)for(let k=0;k<3&&far.length;k++)place(far.splice(floor(random()*far.length),1)[0],any(spots))
+    const spots=usable.filter(i=>{const dx=nodes[i].x-px,dz=nodes[i].z-pz,d=hypot(dx,dz);return d<70&&d>(dx*lx+dz*lz<0?14:42)&&full(nodes[i])<3})
+    if(spots.length)for(let k=0;k<2&&far.length;k++)place(far.splice(floor(random()*far.length),1)[0],quiet(spots))
   }
   const turnTo=(a,b,k)=>a+atan2(sin(b-a),cos(b-a))*min(1,k)
-  let tick=0
-  function update(dt,px,pz,lx=0,lz=0){
-    tick++
+  // People keep an arm's length apart: neighbours are found in 1.5 m squares.
+  const cells=new Map(),GAP=1.5,spot=(x,z)=>floor(x/GAP)+4000*floor(z/GAP)
+  function apart(dt){
+    cells.clear()
     for(const s of students){
-      if(s.state==='walk'){
+      if(s.state!=='walk'&&s.state!=='flee'&&s.state!=='chase')continue
+      const k=spot(s.x,s.z),l=cells.get(k);s.px=s.pz=0
+      if(l)l.push(s);else cells.set(k,[s])
+    }
+    for(const list of cells.values())for(const s of list)for(let i=-1;i<2;i++)for(let k=-1;k<2;k++)for(const o of cells.get(spot(s.x+i*GAP,s.z+k*GAP))??[]){
+      if(o.i<=s.i)continue
+      let dx=s.x-o.x,dz=s.z-o.z,d=hypot(dx,dz)
+      if(d>=GAP)continue
+      if(d<.01){dx=rnd(-1,1);dz=rnd(-1,1);d=hypot(dx,dz)||1}
+      const f=(GAP-d)/d;s.px+=dx*f;s.pz+=dz*f;o.px-=dx*f;o.pz-=dz*f
+    }
+    for(const list of cells.values())for(const s of list)if(s.px||s.pz){
+      const l=hypot(s.px,s.pz),m=min(1,l)*2.4*dt/l,x=s.x+s.px*m,z=s.z+s.pz*m
+      if(!world.blocked(x,s.y+1,z)&&abs(world.groundAt(x,z)-s.y)<.6){s.x=x;s.z=z}
+    }
+  }
+  // Guards run at the player, slide round what stands in the way and give up on none.
+  let onCatch=()=>{}
+  function chase(s,dt,p){
+    const d=hypot(p.x-s.x,p.z-s.z)
+    if(d>75){post(s,p);return}
+    if((s.shout-=dt)<0){s.shout=rnd(3,8);if(d<30)say(s,any(guardLines))}
+    if(s.slow>0){s.slow-=dt;s.amp=.1;return}
+    const want=atan2(p.x-s.x,p.z-s.z)
+    let dir=want
+    for(const turn of [0,.5,-.5,1,-1,1.6,-1.6,2.3,-2.3]){
+      dir=want+turn*(s.i%2?1:-1)
+      const x=s.x+sin(dir)*1.1,z=s.z+cos(dir)*1.1
+      if(!world.blocked(x,s.y+1,z)&&abs(world.groundAt(x,z)-s.y)<1.2)break
+    }
+    s.yaw=turnTo(s.yaw,dir,dt*9)
+    if(d>.8){s.x+=sin(s.yaw)*s.pace*dt;s.z+=cos(s.yaw)*s.pace*dt}
+    s.phase+=dt*14;s.amp=1;s.y=world.groundAt(s.x,s.z)
+    if(d<1.3&&abs(p.y-s.y)<1.5)onCatch(s)
+  }
+  function post(s,p){
+    const spots=usable.filter(i=>{const d=hypot(nodes[i].x-p.x,nodes[i].z-p.z);return d>24&&d<60})
+    if(!spots.length)return
+    place(s,any(spots));Object.assign(s,{state:'chase',pace:rnd(6,7.6),shout:rnd(0,3),slow:0})
+  }
+  // Sets how many guards are on duty.
+  function police(n,p){
+    let on=0
+    for(const s of students)if(s.guard){
+      if(s.state==='away'){if(on<n){post(s,p);on++}}
+      else if(on<n)on++
+      else if(s.state==='chase'){s.state='away'}
+    }
+  }
+  let count9=0,frozen=0
+  function update(dt,px,pz,lx=0,lz=0,py=0,cam){
+    const player={x:px,y:py,z:pz}
+    if((count9-=dt)<0){count9=.6;census()}
+    frozen=max(0,frozen-dt)
+    if(!frozen)apart(dt)
+    for(const s of students){
+      if(s.state==='away')continue
+      if(frozen&&s.state!=='fly'&&s.state!=='down'){s.amp=.05;s.armL=s.armR=-2.9}
+      else if(s.state==='chase'){s.armL=s.armR=undefined;chase(s,dt,player)}
+      else if(s.state==='walk'){
+        s.armL=s.armR=undefined
         const n=nodes[s.goal],a=nodes[s.from],l=hypot(n.x-a.x,n.z-a.z)||1
         const gx=n.x-(n.z-a.z)/l*s.side,gz=n.z+(n.x-a.x)/l*s.side,dx=gx-s.x,dz=gz-s.z
         if(hypot(dx,dz)<.7){
           const ways=n.to.filter(m=>m!==s.from&&insidePoly(nodes[m].x,nodes[m].z,world.border))
-          const old=s.from;s.from=s.goal;s.goal=ways.length?any(ways):old
+          const old=s.from;s.from=s.goal
+          // At a junction the emptier way is likelier.
+          let sum=0;const odds=ways.map(m=>sum+=1/(1+full(nodes[m]))**2),r=random()*sum
+          s.goal=ways.length?ways[max(0,odds.findIndex(o=>o>=r))]:old
+          if(random()<.12)s.side=wide()
         }
         s.yaw=turnTo(s.yaw,atan2(dx,dz),dt*7)
-        s.x+=sin(s.yaw)*s.speed*dt;s.z+=cos(s.yaw)*s.speed*dt
+        const x=s.x+sin(s.yaw)*s.speed*dt,z=s.z+cos(s.yaw)*s.speed*dt
+        // Walk back towards the middle of the path where its edge is walled.
+        if(world.blocked(x,s.y+1,z)&&!world.blocked(s.x,s.y+1,s.z)){s.side*=.5;s.stuck=(s.stuck||0)+dt;if(s.stuck>2){s.stuck=0;s.x=a.x;s.z=a.z;s.side=0}}
+        else{s.x=x;s.z=z;s.stuck=0}
         s.phase+=dt*s.speed*4.6;s.amp=.55
         s.y=world.groundAt(s.x,s.z)
       }else if(s.state==='flee'){
@@ -230,13 +335,27 @@ export function people(scene,world,count){
       }else if(s.state==='down'){
         s.t-=dt;s.y=world.floorAt(s.x,s.z,s.y+.5)
         if(s.t<.5){const k=max(0,s.t/.5);s.tx=-PI/2*k;s.drop=1-.82*k}
-        if(s.t<=0){s.tx=0;s.drop=1;s.y=world.groundAt(s.x,s.z);s.state='flee';s.t=rnd(3,6);s.dir=atan2(s.x-px,s.z-pz)}
+        if(s.t<=0){s.tx=0;s.drop=1;s.y=world.groundAt(s.x,s.z);if(s.guard){s.state='chase';continue};s.state='flee';s.t=rnd(3,6);s.dir=atan2(s.x-px,s.z-pz)}
       }
-      // Figures far away or behind the camera are updated less often.
-      const d=hypot(s.x-px,s.z-pz),behind=d>14&&(s.x-px)*lx+(s.z-pz)*lz<-4
-      if(tick<3||(s.i+tick)%(behind?12:d>150?6:d>60?2:1)===0)pose(s.i,s)
     }
-    for(const m of [...Object.values(mesh),blob])m.instanceMatrix.needsUpdate=true
+    // Draw those in view. Nobody stands right in front of the lens, and small parts are left off far figures.
+    for(const m of Object.values(mesh))m.count=1
+    blob.count=1
+    if(solo)return
+    const eye=cam?.position
+    if(cam)frustum.setFromProjectionMatrix(clip.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
+    for(const s of students){
+      if(s.state==='away')continue
+      let d=0
+      if(cam){
+        d=hypot(s.x-eye.x,s.y+1-eye.y,s.z-eye.z)
+        if(d<1.9||d>300||!frustum.intersectsSphere(ball.set(v.set(s.x,s.y+1,s.z),1.8)))continue
+      }
+      pose(s.i,s,null,d>48)
+    }
+    for(const m of [...Object.values(mesh),blob])for(const [a,w] of [[m.instanceMatrix,16],[m.instanceColor,3]])if(a){a.clearUpdateRanges();a.addUpdateRange(0,m.count*w);a.needsUpdate=true}
   }
-  return {students,company,pose,knock,scare,chat,update,reset(){students.forEach(s=>place(s))},onSay(f){say=f},get graph(){return [nodes.length,usable.length]}}
+  let solo=false
+  const frustum=new T.Frustum(),clip=new T.Matrix4(),ball=new T.Sphere()
+  return {students,alone(on){solo=on},get shown(){return mesh.torso.count},spot(p,a,b){const l=usable.filter(i=>{const d=hypot(nodes[i].x-p.x,nodes[i].z-p.z);return d>a&&d<b});return l.length?nodes[any(l)]:null},company,pose,dress,police,freeze(t){frozen=t},get frozen(){return frozen},onCatch(f){onCatch=f},knock,scare,chat,update,reset(){frozen=0;heads.clear();for(const s of students){place(s);s.armL=s.armR=undefined;if(s.guard){s.state='away'}}},onSay(f){say=f},get graph(){return [nodes.length,usable.length]}}
 }

@@ -30,13 +30,13 @@ vec3 at=mid+vel*f-vec3(0.,${G/2}*f*f,0.);
 if(span.x<now)r*=smoothstep(1.,4.5,distance(cameraPosition,at));
 vec3 transformed=at+r;`)
   }
-  const flying=[],limit={pieces:190000};let live=0
+  const flying=[],limit={pieces:150000};let live=0
   const MAX=26000 // triangles in a single burst
   function debris(chunks,from,push){
     let tris=0
     for(const {pos} of chunks)if(pos)tris+=pos.length/9
     if(!tris)return
-    const keep=min(1,MAX/tris),list=chunks.filter(c=>c.pos&&(keep===1||random()<keep))
+    const keep=min(1,MAX/tris,live>limit.pieces*.55?.5:1),list=chunks.filter(c=>c.pos&&(keep===1||random()<keep))
     let n=0;for(const c of list)n+=c.pos.length/3
     if(!n)return
     const P=new Float32Array(n*3),C=new Uint8Array(n*4),M=new Float32Array(n*3),V=new Float32Array(n*3),S=new Float32Array(n*3),Q=new Float32Array(n*2)
@@ -59,7 +59,10 @@ vec3 transformed=at+r;`)
       for(let i=0;i<pos.length;i+=9){
         const o=((pos[i]+pos[i+3]+pos[i+6])/3>center[0]?1:0)|((pos[i+1]+pos[i+4]+pos[i+7])/3>center[1]?2:0)|((pos[i+2]+pos[i+5]+pos[i+8])/3>center[2]?4:0)
         const [m,u,s,q]=lumps[o]
-        for(let j=0;j<3;j++,v++){M.set(m,v*3);V.set(u,v*3);S.set(s,v*3);Q.set(q,v*2)}
+        for(let j=0;j<3;j++,v++){
+          const w=v*3
+          M[w]=m[0];M[w+1]=m[1];M[w+2]=m[2];V[w]=u[0];V[w+1]=u[1];V[w+2]=u[2];S[w]=s[0];S[w+1]=s[1];S[w+2]=s[2];Q[v*2]=q[0];Q[v*2+1]=q[1]
+        }
       }
     }
     const g=new T.BufferGeometry()
@@ -80,7 +83,7 @@ vec3 transformed=at+r;`)
     const g=new T.BufferGeometry()
     g.setAttribute('position',new T.BufferAttribute(dp,3));g.setAttribute('tint',new T.BufferAttribute(dc,4));g.setAttribute('size',new T.BufferAttribute(ds,1))
     const points=new T.Points(g,new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{view},blending:hot?T.AdditiveBlending:T.NormalBlending,
-      vertexShader:`attribute vec4 tint;attribute float size;uniform float view;varying vec4 c;void main(){c=tint;vec4 p=modelViewMatrix*vec4(position,1.);gl_PointSize=min(size*view/max(1.,-p.z),${hot?'230.':'300.'});gl_Position=projectionMatrix*p;if(size<=0.)gl_Position=vec4(2.,2.,2.,1.);}`,
+      vertexShader:`attribute vec4 tint;attribute float size;uniform float view;varying vec4 c;void main(){c=tint;vec4 p=modelViewMatrix*vec4(position,1.);gl_PointSize=min(size*view/max(1.,-p.z),${hot?'200.':'230.'});gl_Position=projectionMatrix*p;if(size<=0.)gl_Position=vec4(2.,2.,2.,1.);}`,
       fragmentShader:`varying vec4 c;void main(){float d=length(gl_PointCoord-.5)*2.;float a=c.a*(1.-smoothstep(${hot?'.0':'.45'},1.,d));if(a<.01)discard;gl_FragColor=vec4(c.rgb*${hot?'2.6':'1.'},a);
 #include <colorspace_fragment>
 }`}))
@@ -271,6 +274,9 @@ export function sounds(){
     fall(){tone(1300,130,1.1,.18);rush(400,2600,1.1,.4,'bandpass')},
     quake(){rush(1100,28,4,1.4);tone(74,17,3.2,1.2)},
     trumpet(){tone(300,640,.28,.26,'sawtooth');setTimeout(()=>tone(640,390,.5,.24,'sawtooth'),240)},
+    whistle(){tone(2100,2350,.32,.13,'square');setTimeout(()=>tone(2300,2050,.3,.12,'square'),130)},
+    good(){[523,659,784].forEach((f,i)=>setTimeout(()=>tone(f,f*1.01,.2,.2,'triangle'),i*70))},
+    tick(){tone(880,870,.08,.25,'square')},
     bell(){tone(196,194,2.6,.4);tone(523,519,1.8,.14)}
   })}
 }

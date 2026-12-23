@@ -32,8 +32,30 @@ button:focus-visible{outline:3px solid #2c6fb3;outline-offset:2px}
 #aim{left:50%;top:50%;width:22px;height:22px;margin:-11px;border:3px solid #fff;border-radius:50%;box-shadow:0 0 0 2px #241a18aa,inset 0 0 0 2px #241a1866}
 #bottom{left:50%;bottom:16px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px}
 #slots{display:flex;gap:6px}
-#slots button{width:48px;height:48px;padding:0;font-size:24px;background:var(--paper);border:3px solid var(--ink)}
+#slots button{position:relative;width:52px;height:68px;padding:20px 0 0;background:var(--paper);border:3px solid var(--ink);overflow:hidden}
+#slots kbd{position:absolute;left:0;right:0;top:0;height:20px;background:var(--ink);color:#fff;font:inherit;font-size:16px;line-height:19px;text-align:center;z-index:1}
+#slots i{font-style:normal;font-size:24px;line-height:40px}
+#slots s{position:absolute;left:0;right:0;bottom:0;height:0;background:#241a18a6}
+#slots .big{border-color:#b83c0b}#slots .big kbd{background:#b83c0b}
 #slots button[aria-pressed=true]{background:var(--gold);transform:translateY(-6px)}
+#clock.late{color:#d01818}
+#stars{color:var(--gold);text-shadow:0 0 0 var(--ink),1px 1px 0 var(--ink),-1px 1px 0 var(--ink),1px -1px 0 var(--ink),-1px -1px 0 var(--ink);font-size:20px;letter-spacing:2px}
+#mission{left:16px;top:188px;width:236px;padding:8px 12px}
+#mission b{font-weight:400;display:block;padding-right:52px}#mission small{position:absolute;right:12px;top:9px;color:#b83c0b}
+#combo{left:50%;top:92px;transform:translateX(-50%);text-align:center;color:#fff;text-shadow:0 2px 0 var(--ink),2px 0 0 var(--ink),-2px 0 0 var(--ink),0 -2px 0 var(--ink)}
+#combo b{display:block;font-weight:400;font-size:40px;line-height:1;color:var(--gold)}
+#pops b{position:fixed;left:0;top:0;font-weight:400;font-size:26px;color:#ffe27a;white-space:nowrap;pointer-events:none;text-shadow:0 2px 0 var(--ink),2px 0 0 var(--ink),-2px 0 0 var(--ink),0 -2px 0 var(--ink)}
+#roles{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:14px 0}
+.role{display:flex;flex-direction:column;gap:6px;text-align:left;padding:0 0 12px;background:#fff;border:3px solid var(--ink)}
+.role canvas{width:100%;aspect-ratio:260/220;display:block;background:#cfe0ea;border-bottom:3px solid var(--ink)}
+.role>:not(canvas){margin:0 14px}
+.role b{font-weight:400;font-size:26px}.role small{font-size:16px;line-height:1.4;flex:1}
+.role i{font-style:normal;font-size:22px;margin-right:5px}.role em{font-style:normal;font-size:14px;opacity:.72}
+.role[aria-pressed=true]{background:var(--gold);box-shadow:5px 5px 0 var(--ink)}
+.report{display:flex;gap:28px;align-items:center}
+#grade{font-weight:400;font-size:clamp(80px,16vw,150px);line-height:1;color:#d01818;transform:rotate(-8deg);min-width:1.2em;text-align:center}
+#grade-line{font-size:20px;margin:0 0 10px}
+#card{display:grid;grid-template-columns:auto auto;gap:4px 24px;margin:0;justify-content:start}#card dd{margin:0;text-align:right;color:#b83c0b}
 #choose{padding:4px 12px}
 #special{left:16px;bottom:16px;width:200px;padding:8px 12px;text-align:left}
 #special.ready{background:var(--gold)}
@@ -44,21 +66,21 @@ button:focus-visible{outline:3px solid #2c6fb3;outline-offset:2px}
 #toast span{display:inline-block;margin-top:6px;padding:4px 12px;font-size:18px;color:var(--ink);background:var(--paper);border:2px solid var(--ink);text-shadow:none}
 #talk p{position:fixed;left:0;top:0;margin:0;padding:4px 10px;background:#fff;border:2px solid var(--ink);white-space:nowrap;pointer-events:none}
 .sheet{position:fixed;inset:0;display:grid;place-items:center;overflow:auto;padding:16px;touch-action:pan-y}
-#start{background:#241a1870}#pick{background:#241a1866}
+#start{background:#241a1870}#result{background:#241a18a0}#pick{background:#241a1866}
 .box{width:min(1080px,100%);padding:24px 28px}
 h1{margin:0;font-size:clamp(36px,7vw,68px);line-height:1.1;font-weight:400;color:var(--orange);text-shadow:3px 3px 0 var(--ink)}
 h2{margin:0 0 12px;font-size:22px;font-weight:400}
 .box>p{margin:8px 0 16px}
-.cards{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.card.big{border-color:#b83c0b}
 .card{position:relative;display:grid;grid-template-columns:auto 1fr;gap:0 10px;align-items:center;align-content:start;text-align:left;padding:10px;background:#fff;border:3px solid var(--ink)}
 .card i{font-style:normal;font-size:28px}
 .card b{font-weight:400;font-size:18px}.card small{font-size:14px;line-height:1.35;grid-column:1/-1;margin-top:4px}
 .card kbd{position:absolute;right:8px;top:6px;opacity:.6;font:inherit;font-size:14px}
 .card[aria-pressed=true]{background:var(--gold)}
 .actions{display:flex;gap:10px;margin-top:18px;align-items:center;flex-wrap:wrap}
-#go{padding:12px 28px;font-size:22px;background:var(--orange);color:#fff;border:3px solid var(--ink);box-shadow:4px 4px 0 var(--ink)}
+#go,.main{padding:12px 28px;font-size:22px;background:var(--orange);color:#fff;border:3px solid var(--ink);box-shadow:4px 4px 0 var(--ink)}
 #go:disabled{background:#94877c;cursor:progress}
-#reset,#quality{padding:12px 18px;background:#fff;border:3px solid var(--ink)}
+#reset,#quality,#swap,#other,#on{padding:12px 18px;background:#fff;border:3px solid var(--ink)}
 .keys{display:flex;flex-wrap:wrap;gap:4px 18px;margin:16px 0 0;padding:0;list-style:none}
 .keys b{font-weight:400;color:#b83c0b}
 details{margin-top:12px;font-size:14px}details pre{white-space:pre-wrap;max-height:180px;overflow:auto;user-select:text}
@@ -74,12 +96,17 @@ details{margin-top:12px;font-size:14px}details pre{white-space:pre-wrap;max-heig
 @media(max-width:960px){.cards{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:700px){
   .cards{grid-template-columns:1fr 1fr}.card{padding:8px}.card b{font-size:16px}.card i{font-size:22px}.card kbd{display:none}
-  #start .actions{position:sticky;bottom:-16px;margin:12px -16px -16px;padding:12px 16px;background:var(--paper);border-top:3px solid var(--ink)}#go{padding:10px 18px;font-size:18px}#reset,#quality{padding:10px;font-size:14px}
-  #slots{flex-wrap:wrap;width:206px}
+  #start .actions{position:sticky;bottom:-16px;margin:12px -16px -16px;padding:12px 16px;background:var(--paper);border-top:3px solid var(--ink)}#go{padding:10px 18px;font-size:18px}#reset,#quality,#swap,#other,#on{padding:10px;font-size:14px}
+  #roles{grid-template-columns:1fr;gap:10px}.role{display:grid;grid-template-columns:104px 1fr;gap:2px 0;padding:0}.role canvas{grid-row:1/5;height:100%;aspect-ratio:auto;object-fit:cover;border-bottom:0;border-right:3px solid var(--ink)}.role>:not(canvas){margin:0 10px}.role b{font-size:20px;margin-top:8px}.role small{font-size:14px}.role i{font-size:16px;margin-right:2px}.role em{margin-bottom:8px}
+  .report{gap:14px}
+  #slots{flex-wrap:wrap;width:184px;gap:4px}
   .box{padding:16px}
+  #toast{top:38%}
   #place{top:auto;bottom:196px;width:200px}
   .touch #bottom{bottom:118px;left:16px;transform:none;align-items:flex-start}
-  #slots button{width:36px;height:36px;font-size:18px}
+  #slots button{width:42px;height:50px;padding-top:16px}#slots kbd{height:16px;font-size:14px;line-height:15px}#slots i{font-size:19px;line-height:28px}
+  #stats{padding:6px 10px;left:8px;top:8px;gap:0 10px;font-size:14px}#mission{left:8px;top:142px;width:172px;font-size:14px;padding:6px 10px}.touch #special{left:8px;top:216px;width:172px}
+  #combo{top:200px;left:auto;right:16px;transform:none}#combo b{font-size:30px}#side{right:8px;top:8px}
   .touch .fingers{bottom:20px}
 }
 @media(max-height:480px){.touch #bottom{bottom:10px}#place{top:10px;bottom:auto}.touch #special{top:118px}}
@@ -89,12 +116,17 @@ details{margin-top:12px;font-size:14px}details pre{white-space:pre-wrap;max-heig
 <canvas id="view" aria-label="동국대학교 캠퍼스 게임 화면"></canvas>
 <div id="talk"></div>
 <dl id="stats" class="hud panel">
-  <dt>피해액</dt><dd id="score" class="big">0억 원</dd>
+  <dt>남은 시간</dt><dd id="clock" class="big">5:00</dd>
+  <dt>현재 학점</dt><dd id="now">F</dd>
+  <dt>피해액</dt><dd id="score">0억 원</dd>
   <dt>철거한 건물</dt><dd id="wrecked">0</dd>
   <dt>때린 횟수</dt><dd id="hits">0번</dd>
 </dl>
 <div id="place" class="hud panel" hidden><b></b><span class="bar"><i></i></span><small></small></div>
-<div id="side" class="hud"><canvas id="map" aria-label="미니맵"></canvas><button id="pause" class="panel" type="button">일시정지</button></div>
+<div id="side" class="hud"><canvas id="map" aria-label="미니맵"></canvas><span id="stars" title="경비 출동 단계">☆☆☆☆☆</span><button id="pause" class="panel" type="button">일시정지</button></div>
+<div id="mission" class="hud panel"><small></small><b></b><span class="bar"><i></i></span></div>
+<div id="combo" class="hud" hidden><b></b><span></span></div>
+<div id="pops"></div>
 <div id="aim" class="hud"></div>
 <div id="toast" class="hud" role="status"></div>
 <button id="special" class="hud panel" type="button"><span></span><span class="bar" id="gauge"><i></i></span></button>
@@ -106,18 +138,23 @@ details{margin-top:12px;font-size:14px}details pre{white-space:pre-wrap;max-heig
 
 <section id="start" class="sheet"><div class="box panel">
   <h1>동국대 부쉬기</h1>
-  <p>서울캠퍼스를 돌아다니며 건물, 나무, 자동차를 마음껏 부수세요. 아래층을 충분히 부수면 위층까지 무너집니다.</p>
-  <h2>시작 무기</h2>
-  <div id="start-list" class="cards"></div>
+  <p id="lead">역할을 고르세요. 5분 동안 캠퍼스를 부순 만큼 학점이 나옵니다.</p>
+  <p id="paused" hidden>일시정지. 시간도 멈춰 있어요.</p>
+  <div id="roles"></div>
   <ul class="keys desk">
-    <li><b>WASD</b> 이동</li><li><b>Shift</b> 달리기</li><li><b>Space 연타</b> 5단 점프</li><li><b>클릭 / F</b> 공격</li><li><b>1–0 · 휠 · Tab</b> 무기 변경</li><li><b>Q</b> 코끼리 돌진</li><li><b>M</b> 소리</li><li><b>Esc / P</b> 일시정지</li>
+    <li><b>WASD</b> 이동</li><li><b>Shift</b> 달리기</li><li><b>Space 연타</b> 무제한 점프</li><li><b>클릭 / F</b> 공격</li><li><b>1–7 · 휠 · Tab</b> 무기 변경</li><li><b>Q</b> 필살기</li><li><b>M</b> 소리</li><li><b>Esc / P</b> 일시정지</li>
   </ul>
-  <div class="actions"><button id="go" type="button" disabled>캠퍼스 짓는 중…</button><button id="quality" type="button" hidden>화질: 자동</button><button id="reset" type="button" hidden>캠퍼스 복구하고 새로 시작</button></div>
+  <div class="actions"><button id="go" type="button" disabled>캠퍼스 짓는 중…</button><button id="quality" type="button" hidden>화질: 자동</button><button id="reset" type="button" hidden>처음부터 다시</button><button id="swap" type="button" hidden>역할 바꾸기</button></div>
   <details><summary>작품 정보와 라이선스</summary>
     <p>동국대학교와 관계없는 비공식 팬 게임입니다. 등장하는 인물과 사건은 모두 허구입니다. 캠퍼스 모형은 실측 자료가 아닙니다.</p>
     <p>건물 윤곽과 길: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL 1.0) · 고도: AWS Terrain Tiles / Mapzen, USGS, NOAA · 3D: three.js (MIT) · 글꼴: Neo둥근모 © Eunbin Jeong (Dalgona.)</p>
     <pre><!--OFL--></pre>
   </details>
+</div></section>
+<section id="result" class="sheet" hidden><div class="box panel" role="dialog" aria-label="성적표">
+  <h2>성적표 <span id="card-role"></span></h2>
+  <div class="report"><strong id="grade">F</strong><div><p id="grade-line"></p><dl id="card"></dl></div></div>
+  <div class="actions"><button id="again" class="main" type="button">재수강하기</button><button id="other" type="button">역할 바꾸기</button><button id="on" type="button">시간제한 없이 계속</button></div>
 </div></section>
 <script>/*APP*/</script>
 </body>

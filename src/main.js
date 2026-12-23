@@ -6,36 +6,26 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js'
 import {world as makeWorld,lighting,bounds,groundAt,buddha} from './world.js'
 import {effects,sounds,block,join,paint} from './fx.js'
 import {people} from './people.js'
+import {roles,missions,gradeOf} from './roles.js'
 import {cars as makeCars} from './cars.js'
 const {sin,cos,PI,min,max,hypot,atan2,random,floor,abs}=Math
 const $=s=>document.querySelector(s)
 const rnd=(a,b)=>a+(b-a)*random(),clamp=(v,a,b)=>max(a,min(b,v))
 const touch=matchMedia('(pointer: coarse)').matches
 
-// reach: metres in front; r/power: damage to buildings; fling: speed given to people and cars
-const weapons=[
-  {id:'fist',name:'맨주먹',icon:'👊',text:'빠른 연타. 벽은 두세 번 쳐야 뚫려요.',wait:0.13,reach:3,r:1.5,power:.55,fling:13},
-  {id:'bat',name:'야구배트',icon:'🏏',text:'학생과 자동차를 홈런처럼 날립니다.',wait:0.2,reach:3.6,r:1.7,power:.7,fling:27},
-  {id:'hammer',name:'대형 해머',icon:'🔨',text:'한 방에 벽 하나. 건물 밑동을 노리세요.',wait:0.25,reach:4.2,r:3.1,power:2.4,fling:19},
-  {id:'rocket',name:'바주카',icon:'🚀',text:'누르고 있으면 로켓을 연달아 쏩니다.',wait:0.15,r:6.4,power:3.2,fling:21},
-  {id:'book',name:'전공책 폭탄',icon:'📕',text:'던지면 튕기다가 2초 뒤에 폭발합니다.',wait:0.17,r:8.6,power:3.8,fling:25},
-  {id:'mega',name:'확성기',icon:'📢',text:'함성으로 앞쪽을 부채꼴로 쓸어버립니다.',wait:0.3,reach:17,r:3.4,power:1.1,fling:24},
-  {id:'laser',name:'레이저 캐논',icon:'🔦',text:'누르고 있으면 건물을 썰어 버립니다.',wait:0.05,r:2.5,power:1.3,fling:15},
-  {id:'swarm',name:'미사일 난사',icon:'🎆',text:'미사일 8발이 조준한 곳으로 휘어 날아갑니다.',wait:0.36,r:4.8,power:3,fling:22},
-  {id:'hole',name:'블랙홀',icon:'🌀',text:'건물, 학생, 자동차를 빨아들인 뒤 터집니다. 동시에 3개까지.',wait:0.5,r:11,power:4.5,fling:32},
-  {id:'meteor',name:'F학점 운석',icon:'☄️',text:'하늘에서 F가 떨어집니다. 건물 한 동이 날아가요.',wait:0.42,r:15,power:7,fling:36}
-]
-let weapon=0
+let role=roles[0],weapons=role.weapons,weapon=0
 
-const canvas=$('canvas')
-const renderer=new T.WebGLRenderer({canvas,antialias:touch,powerPreference:'high-performance'})
-let ratio=min(touch?1.25:1.5,devicePixelRatio)
+const canvas=$('#view')
+const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'})
+// Very large windows are drawn a little softer rather than slower.
+let scaling=1
+const ratioNow=()=>max(.5,min(touch?1.25:1.5,devicePixelRatio,Math.sqrt(2.4e6/(innerWidth*innerHeight)))*scaling)
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(62,1,.15,480)
-// Only light brighter than sunlit white blooms, which means explosions and beams.
+// The glow around explosions costs more than the campus itself, so only high quality has it.
 let composer=null
-if(!touch){
+function makeComposer(){
   composer=new EffectComposer(renderer,new T.WebGLRenderTarget(4,4,{type:T.HalfFloatType,samples:2}))
-  composer.addPass(new RenderPass(scene,camera));
+  composer.addPass(new RenderPass(scene,camera))
   const bloom=new UnrealBloomPass(new T.Vector2(4,4),.55,.6,1.65),full=bloom.setSize
   bloom.setSize=(w,h)=>full.call(bloom,w/2,h/2) // glow is soft anyway
   composer.addPass(bloom);composer.addPass(new OutputPass())
@@ -44,32 +34,38 @@ if(!touch){
 let dirty=false
 function resize(){
   dirty=false
-  renderer.setPixelRatio(ratio);renderer.setSize(innerWidth,innerHeight,false)
+  const ratio=ratioNow();renderer.setPixelRatio(ratio);renderer.setSize(innerWidth,innerHeight,false)
   if(composer){composer.setPixelRatio(ratio);composer.setSize(innerWidth,innerHeight)}
   camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()
 }
 addEventListener('resize',()=>dirty=true);resize()
 
-function buildPicker(host){
-  host.innerHTML=''
-  weapons.forEach((w,i)=>{
-    const b=document.createElement('button')
-    b.className='card';b.type='button'
-    b.innerHTML=`<kbd>${(i+1)%10}</kbd><i>${w.icon}</i><b>${w.name}</b><small>${w.text}</small>`
-    b.onclick=()=>{choose(i);if(host.id==='pick-list')picker(false)}
-    host.append(b)
-  })
-}
 function choose(i){
   weapon=(i+weapons.length)%weapons.length
-  for(const host of ['#start-list','#pick-list','#slots'])[...$(host).children].forEach((b,k)=>b.setAttribute('aria-pressed',k===weapon))
+  for(const host of ['#pick-list','#slots'])[...$(host).children].forEach((b,k)=>b.setAttribute('aria-pressed',k===weapon))
   $('#weapon').textContent=weapons[weapon].name
 }
-weapons.forEach((w,i)=>{
-  const b=document.createElement('button');b.type='button';b.textContent=w.icon;b.title=w.name;b.setAttribute('aria-label',w.name)
-  b.onclick=()=>choose(i);$('#slots').append(b)
+let onRole=()=>{}
+function setRole(r){
+  role=r;weapons=r.weapons
+  for(const e of $('#roles').children)e.setAttribute('aria-pressed',e.dataset.id===r.id)
+  $('#slots').innerHTML=$('#pick-list').innerHTML=''
+  weapons.forEach((w,i)=>{
+    const b=document.createElement('button');b.type='button';b.title=w.name;b.setAttribute('aria-label',`${i+1}번 ${w.name}`);b.className=w.big?'big':''
+    b.innerHTML=`<kbd>${i+1}</kbd><i>${w.icon}</i><s></s>`
+    b.onclick=()=>choose(i);$('#slots').append(b)
+    const c=document.createElement('button');c.type='button';c.className='card'+(w.big?' big':'')
+    c.innerHTML=`<kbd>${i+1}</kbd><i>${w.icon}</i><b>${w.name}</b><small>${w.text}</small>`
+    c.onclick=()=>{choose(i);picker(false)};$('#pick-list').append(c)
+  })
+  choose(0);onRole()
+}
+roles.forEach((r,i)=>{
+  const b=document.createElement('button');b.type='button';b.className='role';b.dataset.id=r.id
+  b.innerHTML=`<canvas width="260" height="220" aria-hidden="true"></canvas><b>${r.icon} ${r.name}</b><small>${r.text}</small><span class="arms">${r.weapons.map(w=>`<i title="${w.name}">${w.icon}</i>`).join('')}</span><em id="best-${r.id}"></em>`
+  b.onclick=()=>setRole(r);$('#roles').append(b)
 })
-buildPicker($('#start-list'));buildPicker($('#pick-list'));choose(2)
+setRole(role)
 
 // Let the title paint before the campus is generated on the main thread.
 requestAnimationFrame(()=>setTimeout(()=>{
@@ -82,35 +78,67 @@ function boot(){
   scene.add(campus.group)
   const light=lighting(scene,renderer),fx=effects(scene,groundAt)
   const crowd=people(scene,campus,touch?140:340),traffic=makeCars(scene,campus,touch?6:10,touch?10:18)
-  const me={x:21,y:0,z:-7,vy:0,vx:0,vz:0,yaw:0,phase:0,amp:0,jumps:0,ground:true,jacket:true,nobag:true}
+  const total=campus.buildings.length
+  const me={x:21,y:0,z:-7,vy:0,vx:0,vz:0,yaw:0,phase:0,amp:0,jumps:0,ground:true}
   me.y=campus.floorAt(me.x,me.z,60)
   let yaw=.05,pitch=-.06,running=false,cool=0,swing=1,shake=0,power=0,score=0,hits=0,wrecked=0,wrecks=0,time=0,blessed=-9
   const keys=new Set(),stick={x:0,y:0},look=new T.Vector3(),eye=new T.Vector3(),hand=new T.Matrix4()
   const shots=[],feed=[]
 
   // Held weapons and the charging elephant.
+  const cyl=(a,b,h,x,y,z,c,n=10)=>paint(new T.CylinderGeometry(a,b,h,n).translate(x,y,z),c)
+  const tube=(a,b,h,y,z,c)=>paint(new T.CylinderGeometry(a,b,h,12).rotateX(PI/2).translate(0,y,z),c)
+  const upright=list=>join(list).rotateX(PI/2).translate(0,-.35,.35) // carried level by a raised arm
+  const flat=(w,h,...rest)=>join([block(w,h,.1,0,-.75,.1,...rest)])
+  // A little person: the freeloader who gets thrown and the graduate students who run.
+  const buddy=(top,skin=0xffd9b8,hair=0x1d1715)=>join([block(.46,.62,.28,0,.2,0,top),block(.35,.36,.34,0,.7,0,skin),block(.4,.14,.4,0,.9,0,hair),block(.4,.24,.12,0,.74,-.15,hair),
+    block(.18,.7,.2,-.115,-.5,.12,0x33384a),block(.18,.7,.2,.115,-.5,-.12,0x33384a),block(.14,.5,.16,-.32,.3,.16,top),block(.14,.5,.16,.32,.3,-.16,top),block(.05,.07,.02,-.085,.72,.176,0x2a2020),block(.05,.07,.02,.085,.72,.176,0x2a2020)])
+  const horn=c=>join([paint(new T.CylinderGeometry(.28,.07,.6,14,1,true).rotateX(PI/2).translate(0,-.55,.4),0xf4f1ea),paint(new T.CylinderGeometry(.3,.28,.08,14,1,true).rotateX(PI/2).translate(0,-.55,.72),c),block(.1,.12,.2,0,-.55,.06,c)]).rotateX(PI/2)
+  const gradeSheet=join([block(.42,.56,.03,0,-.75,.1,0xffffff),block(.06,.34,.05,-.08,-.75,.1,0xd01818),block(.2,.06,.05,.0,-.61,.1,0xd01818),block(.15,.06,.05,-.02,-.75,.1,0xd01818)])
+  const stampShape=k=>join([block(.5*k,.16*k,.5*k,0,-.95,.05,0xc8281c),block(.4*k,.08*k,.4*k,0,-.83,.05,0x3a2a22),cyl(.08*k,.12*k,.34*k,0,-.66,.05,0x8a5a33)])
   const held={
     bat:join([block(.06,.5,.06,0,-.78,0,0x2b2320),block(.09,.3,.09,0,-1.15,0,0xc99a5b),block(.13,.55,.13,0,-1.55,0,0xd9ae72)]),
     hammer:join([block(.08,1.5,.08,0,0,0,0x8a5a33),block(.5,.48,.95,0,.75,0,0x4b4f57),block(.54,.52,.12,0,.75,.42,0xd9812a),block(.54,.52,.12,0,.75,-.42,0xd9812a)]).rotateX(PI*.5).translate(0,-.55,.62),
-    rocket:join([paint(new T.CylinderGeometry(.13,.13,1.5,10).rotateX(PI/2).translate(0,-.45,.2),0x5d6b4d),paint(new T.CylinderGeometry(.2,.13,.28,10).rotateX(PI/2).translate(0,-.45,1),0x3b4433),block(.07,.2,.1,0,-.62,.15,0x26282b)]).rotateX(PI/2).translate(0,-.35,.42),
-    book:join([block(.36,.46,.13,0,-.62,.1,0xb3271e),block(.33,.42,.09,.03,-.62,.1,0xf6efe0),block(.2,.05,.14,0,-.52,.1,0xffd36a)]),
-    mega:join([paint(new T.CylinderGeometry(.28,.07,.6,14,1,true).rotateX(PI/2).translate(0,-.55,.4),0xf4f1ea),paint(new T.CylinderGeometry(.3,.28,.08,14,1,true).rotateX(PI/2).translate(0,-.55,.72),0xe0522a),block(.1,.12,.2,0,-.55,.06,0xe0522a)]).rotateX(PI/2),
-    laser:join([block(.2,.22,1.15,0,-.5,.35,0xe9e9ee),block(.26,.1,.7,0,-.37,.2,0x2b3140),paint(new T.CylinderGeometry(.1,.14,.3,10).rotateX(PI/2).translate(0,-.5,1),0x35e0ff),block(.08,.22,.12,0,-.68,.1,0x26282b)]).rotateX(PI/2).translate(0,-.35,.3),
-    swarm:join([block(.52,.52,.9,0,-.45,.25,0x4a5340),...[0,1,2,3].map(i=>paint(new T.CylinderGeometry(.09,.09,.12,8).rotateX(PI/2).translate(i%2?.13:-.13,-.45+(i>1?.13:-.13),.73),0xd0432a))]).rotateX(PI/2).translate(0,-.3,.4),
+    ice:upright([tube(.1,.1,.8,-.5,.6,0x5b3a22),block(.2,.24,.7,0,-.5,.1,0x2f7a4f),cyl(.17,.13,.42,0,-.2,.15,0x7a4a2a),cyl(.18,.18,.05,0,.02,.15,0xffffff),cyl(.02,.02,.3,.05,.15,.15,0x2f7a4f)]),
+    zip:flat(.5,.4,0xf2c14b),
+    rider:buddy(0x8a9a78).scale(.7,.7,.7).rotateX(PI).translate(0,-1.15,.1),
+    click:join([block(.3,.14,.46,0,-.68,.1,0xf6f6f6),block(.02,.02,.2,0,-.6,.22,0x4a4a4a),block(.03,.03,.5,0,-.68,-.35,0x4a4a4a)]),
+    end:horn(0xe0522a),
+    paper:join([block(.42,.56,.12,0,-.78,.05,0xffffff),block(.3,.04,.14,0,-.62,.05,0xd01818),block(.3,.02,.14,0,-.72,.05,0x8a8a8a),block(.3,.02,.14,0,-.8,.05,0x8a8a8a),block(.3,.02,.14,0,-.88,.05,0x8a8a8a)]),
+    pipette:upright([tube(.035,.09,.9,-.5,.75,0xe8f4ff),block(.16,.2,.5,0,-.48,.1,0xf4f5f2),tube(.06,.06,.2,-.48,-.22,0x5ac83a),block(.08,.26,.1,0,-.66,.05,0x3a3f4a)]),
+    can:upright([tube(.16,.16,.55,-.5,.3,0x2b3a8a),tube(.161,.161,.14,-.5,.3,0xd8ff3a),tube(.12,.15,.05,-.5,.6,0xd0d4d8)]),
+    review:upright([-.12,0,.12].map(x=>paint(new T.CylinderGeometry(.045,.045,.8,8).rotateX(PI/2).translate(x,-.5,.4),0xd62a22)).concat([block(.4,.12,.2,0,-.5,.1,0x2b3140)])),
+    final:join([block(.44,.44,.07,0,-.75,.1,0x26355f),block(.22,.15,.08,0,-.61,.1,0xc9ced6),block(.32,.17,.08,0,-.85,.1,0xffffff)]),
     hole:join([paint(new T.SphereGeometry(.22,14,10).translate(0,-.72,.1),0x120a20),paint(new T.TorusGeometry(.32,.035,6,24).rotateX(1.1).translate(0,-.72,.1),0xb06bff)]),
-    meteor:join([block(.42,.56,.03,0,-.75,.1,0xffffff),block(.06,.34,.05,-.08,-.75,.1,0xd01818),block(.2,.06,.05,.0,-.61,.1,0xd01818),block(.15,.06,.05,-.02,-.75,.1,0xd01818)])
+    gpu:join([block(.55,.3,.1,0,-.72,.1,0x1d1f24),paint(new T.CylinderGeometry(.11,.11,.04,14).rotateX(PI/2).translate(-.13,-.72,.17),0x49e6ff),paint(new T.CylinderGeometry(.11,.11,.04,14).rotateX(PI/2).translate(.13,-.72,.17),0x49e6ff),block(.04,.4,.04,.24,-.45,.1,0xc9ced6)]),
+    chalk:join([block(.07,.26,.07,0,-.66,.05,0xffffff)]),
+    roll:join([block(.52,.95,.09,0,-1.05,0,0x23262e),block(.42,.74,.1,.02,-1.05,0,0xf6efe0),block(.18,.06,.12,0,-.62,0,0xc9a24a)]),
+    stamp:stampShape(1),
+    pointer:upright([tube(.04,.04,.5,-.5,.25,0x26282b),tube(.03,.03,.05,-.5,.52,0xff3b2f)]),
+    lab:horn(0x3b4256),
+    rain:gradeSheet,
+    close:stampShape(1.6).translate(0,.3,0)
   }
   const heldMat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
   for(const k in held){const m=held[k]=new T.Mesh(held[k],heldMat);m.matrixAutoUpdate=false;m.frustumCulled=false;scene.add(m)}
-  const rocketShape=join([paint(new T.CylinderGeometry(.12,.12,.7,8).rotateX(PI/2),0xd5d5cd),paint(new T.ConeGeometry(.14,.3,8).rotateX(PI/2).translate(0,0,.5),0xd0432a),block(.5,.03,.2,0,0,-.3,0x44484c),block(.03,.5,.2,0,0,-.3,0x44484c)])
-  const bookShape=join([block(.5,.66,.18,0,0,0,0xb3271e),block(.46,.6,.13,.04,0,0,0xf6efe0)])
-  const missileShape=rocketShape.clone().scale(.6,.6,.6)
+  // What each weapon throws or fires.
+  const arrow=new T.Shape([[0,1],[.62,.28],[.24,.24],[.44,-.3],[.24,-.4],[.02,.14],[-.24,-.12]].map(p=>new T.Vector2(...p)))
+  const missileShape=join([paint(new T.CylinderGeometry(.12,.12,.7,8).rotateX(PI/2),0xd5d5cd),paint(new T.ConeGeometry(.14,.3,8).rotateX(PI/2).translate(0,0,.5),0xd0432a),block(.5,.03,.2,0,0,-.3,0x44484c),block(.03,.5,.2,0,0,-.3,0x44484c)])
+  const ammo={
+    ice:block(.3,.3,.3,0,0,0,0xd8f4ff),zip:join([block(.7,.52,.12,0,0,0,0xf2c14b),block(.26,.1,.13,-.18,.3,0,0xf2c14b),block(.05,.5,.14,.12,0,0,0x5a4a2a)]),
+    rider:buddy(0x8a9a78),click:paint(new T.ExtrudeGeometry(arrow,{depth:.16,bevelEnabled:false}).rotateX(PI/2).scale(.8,.8,.8),0xffffff),
+    pipette:paint(new T.SphereGeometry(.14,8,6).scale(1,1,2),0x7dff5a),review:join([paint(new T.CylinderGeometry(.09,.09,.9,8).rotateX(PI/2),0xd62a22),paint(new T.ConeGeometry(.09,.24,8).rotateX(PI/2).translate(0,0,.56),0x26282b)]),
+    final:join([block(.6,.6,.1,0,0,0,0x26355f),block(.3,.2,.11,0,.19,0,0xc9ced6),block(.44,.24,.11,0,-.14,0,0xffffff)]),
+    chalk:paint(new T.CylinderGeometry(.06,.06,.42,7).rotateX(PI/2),0xffffff),lab:buddy(0xf4f5f2,0xf0d2b4)
+  }
   // Glowing pieces: values above one feed the bloom.
   const glow=(h,k,o=1)=>new T.MeshBasicMaterial({color:new T.Color(h).multiplyScalar(k),transparent:true,opacity:o,depthWrite:false,blending:T.AdditiveBlending,fog:false})
   const beam=new T.Group(),rod=new T.CylinderGeometry(1,1,1,10,1,true).rotateX(PI/2).translate(0,0,.5)
-  const beamCore=new T.Mesh(rod,glow(0xd8fbff,3)),beamHalo=new T.Mesh(rod,glow(0x1fb6ff,1.6,.45))
+  const beamCore=new T.Mesh(rod,glow(0xffe0d8,3)),beamHalo=new T.Mesh(rod,glow(0xff2a1a,1.6,.45))
   beam.add(beamCore,beamHalo);beam.visible=false;scene.add(beam);beam.traverse(o=>o.frustumCulled=false)
-  let beamTime=0
+  const pillar=new T.Group(),pillarCore=new T.Mesh(rod,glow(0xe4fcff,3.2)),pillarHalo=new T.Mesh(rod,glow(0x20c8ff,1.5,.4))
+  pillar.add(pillarCore,pillarHalo);pillar.rotation.x=PI/2;pillar.visible=false;scene.add(pillar);pillar.traverse(o=>o.frustumCulled=false)
+  let beamTime=0,orbit=null,nova=null
   const holes=[0,1,2].map(()=>{
     const g=new T.Group(),disk=new T.Mesh(new T.RingGeometry(1.15,2.6,48,1),new T.MeshBasicMaterial({color:new T.Color(0xa050ff).multiplyScalar(2.4),transparent:true,opacity:.75,side:T.DoubleSide,depthWrite:false,blending:T.AdditiveBlending}))
     const rim=new T.Mesh(new T.RingGeometry(1.02,1.22,48),new T.MeshBasicMaterial({color:new T.Color(0xffd9a0).multiplyScalar(3),side:T.DoubleSide}))
@@ -121,7 +149,21 @@ function boot(){
   const meteorShape=new T.IcosahedronGeometry(3.4,1),letter=join([block(.9,4.2,.7,-1,0,0,0xff3018),block(3,.9,.7,.05,1.7,0,0xff3018),block(2.2,.9,.7,-.3,.1,0,0xff3018)])
   {const p=meteorShape.attributes.position;for(let i=0;i<p.count;i++){const k=1+.13*sin(p.getX(i)*2.1+p.getY(i)*3.3)*cos(p.getZ(i)*2.7);p.setXYZ(i,p.getX(i)*k,p.getY(i)*k,p.getZ(i)*k)}meteorShape.computeVertexNormals()}
   const meteorMat=new T.MeshLambertMaterial({color:0x4a3730,emissive:0xff4a10,emissiveIntensity:.8,flatShading:true}),letterMat=glow(0xff4a20,3)
-  const meteors=[]
+  const falls=[]
+  const letters=(size,m)=>{const g=new T.Group(),f=new T.Mesh(letter,m),b=f.clone();f.position.z=size;b.position.z=-size;b.rotation.y=PI;g.add(f,b);return g}
+  function meteorMesh(k){const g=letters(3.6,letterMat);g.add(new T.Mesh(meteorShape,meteorMat));g.rotation.y=yaw+PI;g.scale.setScalar(k);g.visible=false;scene.add(g);return g}
+  function stampMesh(){const g=new T.Group(),f=letters(.4,letterMat);f.position.y=2.6;g.add(new T.Mesh(stampBig,heldMat),f);g.rotation.y=yaw+PI;scene.add(g);return g}
+  const stampBig=join([block(4.6,1,4.6,0,.5,0,0xc8281c),block(3.6,.5,3.6,0,1.2,0,0x3a2a22)])
+  // The cancellation stamp is as wide as a lecture building.
+  const pressMesh=(()=>{
+    const c=document.createElement('canvas');c.width=512;c.height=256
+    const g=c.getContext('2d');g.fillStyle='#c8281c';g.fillRect(0,0,512,256);g.strokeStyle='#fff';g.lineWidth=14;g.strokeRect(22,22,468,212)
+    g.fillStyle='#fff';g.font='180px NeoDGM,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('폐강',256,136)
+    const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace
+    const o=new T.Group(),face=new T.MeshLambertMaterial({map:t})
+    o.add(new T.Mesh(new T.BoxGeometry(32,14,32).translate(0,7,0),face),new T.Mesh(join([block(27,4,27,0,16,0,0x3a2a22),cyl(3.6,6,20,0,28,0,0x8a5a33,18),paint(new T.SphereGeometry(6.4,18,12).translate(0,40,0),0x9a6a3d)]),heldMat))
+    o.visible=false;scene.add(o);return o
+  })()
   const ball=(x,y,z,a,b,c,h)=>paint(new T.SphereGeometry(1,10,8).scale(a,b,c).translate(x,y,z),h).toNonIndexed()
   const cube=(...a)=>block(...a).toNonIndexed()
   const grey=0x8f8b91,elephant=new T.Group()
@@ -165,28 +207,42 @@ function boot(){
   const linger=t=>{if(time-lastSlow>7){lastSlow=time;slowmo=t}}
   // Large collapses are spread over several frames, lowest cells first.
   const queue=[]
+  let cost=.03 // milliseconds one cell takes on this machine
   function crumble(){
-    let budget=230
+    if(!queue.length)return
+    const full=floor(clamp(4/cost,24,230)),from=performance.now();let budget=full
     while(queue.length&&budget>0){
       const q=queue[0],part=q.cells.splice(0,budget)
       budget-=part.length
-      gain(q.s,breakCells(q.s,part,q.from,1.2,true,q.low),part.length)
-      if(!q.cells.length)queue.shift()
+      const live=part.filter(c=>q.s.occ[c]).length
+      gain(q.s,breakCells(q.s,part,q.from,q.push||1.2,true,q.low),live)
+      if(!q.cells.length){queue.shift();if(!queue.some(o=>o.s===q.s))q.s.doom=null}
     }
-    if(budget<230)light.refresh()
+    cost+=((performance.now()-from)/(full-budget)-cost)*.3
+    light.refresh()
   }
+  let spent=0 // cells broken so far in this frame
   const settling=new Map() // structures waiting for a stability check
   function damage(x,y,z,r,amount,push){
     let broke=0
     for(const s of campus.structures){
-      const cells=s.hit(x,y,z,r,amount)
+      let cells=s.hit(x,y,z,r,amount)
+      if(s.doom)cells=cells.filter(c=>!s.doom.has(c))
       if(!cells.length)continue
       broke+=cells.length
+      if((spent+=cells.length)>70){
+        // Heavy blows, and many in one frame, are worked off over the next frames.
+        s.doom??=new Set();for(const c of cells)s.doom.add(c)
+        const L=s.nx*s.nz;cells.sort((a,b)=>floor(a/L)-floor(b/L))
+        queue.push({s,cells,low:s.center(cells[0])[1],from:[x,y,z],push:min(8,push)})
+        if(!settling.has(s))settling.set(s,.22)
+        continue
+      }
       gain(s,breakCells(s,cells,[x,y,z],push,false),cells.length)
       if(!settling.has(s))settling.set(s,.22)
     }
     for(const t of campus.treesNear(x,z,r*.8+.6))if(y-r<t.y+t.h&&!t.down)fell(t,t.x-x,t.z-z)
-    if(broke)light.refresh()
+    if(broke){light.refresh();bump(1)}
     return broke
   }
   function settle(dt){
@@ -207,17 +263,18 @@ function boot(){
       settling.set(s,.45)
     }
   }
-  const total=campus.buildings.length
   function gain(s,solid,cells){
-    score+=solid*.32+(cells-solid)*.02
+    score+=(solid*.32+(cells-solid)*.02)*mult()
     power=min(100,power+solid*.16+(cells-solid)*.02)
     if(s.poly&&!s.fallen&&s.ruin>.7){
       s.fallen=true;wrecked++
-      toast(s.name+' 철거 완료',wrecked===total?'캠퍼스의 모든 건물을 부쉈습니다!':`${wrecked} / ${total}개 건물`)
+      if(timed)left+=6
+      toast(s.name+' 철거 완료',`${wrecked} / ${total}동`+(timed?' · +6초':''));track('building');sound.good()
+      if(wrecked===total&&timed)setTimeout(finish,2500)
     }
   }
   const falling=[],hidden=new Set()
-  function fell(t,dx,dz){t.down=true;t.fall=.001;t.dir=atan2(dx,dz);falling.push(t);fx.puff(t.x,t.y+t.h*.6,t.z,{n:7,r:t.h*.25,size:.5,speed:3,life:1.6,color:0xe08a24,alpha:.95})}
+  function fell(t,dx,dz){t.down=true;t.fall=.001;t.dir=atan2(dx,dz);falling.push(t);track('tree');fx.puff(t.x,t.y+t.h*.6,t.z,{n:7,r:t.h*.25,size:.5,speed:3,life:1.6,color:0xe08a24,alpha:.95})}
   const m=new T.Matrix4(),m2=new T.Matrix4(),axis=new T.Vector3(),v=new T.Vector3()
   function timber(dt){
     for(let i=falling.length-1;i>=0;i--){
@@ -232,20 +289,19 @@ function boot(){
   function strikePeople(x,y,z,r,fling,test){
     let n=0
     for(const s of crowd.students){
-      if(s.state==='fly')continue
+      if(!standing(s))continue
       const dx=s.x-x,dy=s.y+.9-y,dz=s.z-z
       if(hypot(dx,dy,dz)>r||(test&&!test(dx,dz)))continue
-      crowd.knock(s,dx+rnd(-.2,.2),dz+rnd(-.2,.2),fling*rnd(.7,1.1));n++
+      crowd.knock(s,dx+rnd(-.2,.2),dz+rnd(-.2,.2),fling*rnd(.7,1.1));n++;struck(1,s)
       fx.puff(s.x,s.y+1.2,s.z,{n:n<12?8:2,r:.2,size:.4,speed:7,life:.4,color:0xffc83a,alpha:1,hot:true,drop:6})
     }
     for(const c of traffic.list){
       if(c.state==='gone')continue
       const dx=c.x-x,dy=c.y+.7-y,dz=c.z-z
       if(hypot(dx,dy,dz)>r+1.3||(test&&!test(dx,dz)))continue
-      traffic.strike(c,dx,dz,fling*.62,fling>18?1.2:.5);n++;sound.crack()
+      traffic.strike(c,dx,dz,fling*.62,fling>18?1.2:.5);n++;struck(1);sound.crack()
       fx.puff(c.x,c.y+1,c.z,{n:16,r:.6,size:.35,speed:9,life:.7,color:0xffa03a,alpha:1,hot:true,drop:14})
     }
-    if(n){hits+=n;power=min(100,power+n*1.5)}
     return n
   }
   function bless(sub='마음이 평온해졌어요'){
@@ -254,14 +310,15 @@ function boot(){
   }
   let heat=0,heatAt=0
   function explode(x,y,z,w){
+    if(w.id)source=w.id
     if(hypot(x-buddha.x,z-buddha.z)<w.r+buddha.r&&y<buddha.high+w.r)bless()
     damage(x,y,z,w.r,w.power,9)
     strikePeople(x,y,z,w.r+2.5,w.fling)
     // Overlapping blasts share their smoke and sparks.
     heat=min(6,heat*Math.exp(-(time-heatAt)*3)+1);heatAt=time
-    const k=w.r/6.4,few=1/max(1,heat*.6)
-    fx.puff(x,y,z,{n:22*k*few,r:1.5*k,size:3.6*k,speed:9*k,life:.6,color:w.tint||0xff7a1c,alpha:.75,hot:true})
-    fx.puff(x,y,z,{n:10,r:k,size:3*k,speed:5*k,life:.3,color:0xffe6a0,alpha:.9,hot:true})
+    const k=w.r/6.4,few=1/max(1,heat*.6),dim=max(.18,few)
+    fx.puff(x,y,z,{n:22*k*few,r:1.5*k,size:3.6*k,speed:9*k,life:.6,color:w.tint||0xff7a1c,alpha:.75*dim,hot:true})
+    fx.puff(x,y,z,{n:10*few,r:k,size:3*k,speed:5*k,life:.3,color:0xffe6a0,alpha:.9*dim,hot:true})
     fx.puff(x,y,z,{n:30*k*few,r:.6*k,size:.42,speed:19*k**.5,life:1.5,color:w.tint||0xffb040,alpha:1,hot:true,drop:15,up:1.3})
     fx.puff(x,y,z,{n:12*k*few,r:2.5*k,size:5.5*k**.6,speed:4*k,life:2.8,color:0x4d4540,alpha:.5})
     fx.puff(x,y+3,z,{n:5*k*few,r:1.5*k,size:6*k**.6,speed:7*k**.5,life:3.6,color:0x6b625a,alpha:.4,delay:.15})
@@ -272,7 +329,7 @@ function boot(){
     const d=hypot(me.x-x,me.y+1-y,me.z-z)
     if(d<w.r+1){me.vy=max(me.vy,11);me.ground=false;me.vx+=(me.x-x)/(d+.5)*9;me.vz+=(me.z-z)/(d+.5)*9}
   }
-  traffic.onBoom((x,y,z)=>{wrecks++;explode(x,y,z,{r:4.6,power:2.2,fling:18})})
+  traffic.onBoom((x,y,z)=>{wrecks++;track('car');explode(x,y,z,{r:4.6,power:2.2,fling:18})})
 
   // --- aiming and attacks ---
   function aim(){
@@ -284,151 +341,232 @@ function boot(){
     }
     return v.copy(camera.position).addScaledVector(look,220)
   }
+  const ready={}
+  const fling=(shape,w,x,y,z,vx,vy,vz,more)=>{
+    const mesh=new T.Mesh(shape,heldMat);mesh.position.set(x,y,z);scene.add(mesh)
+    const s={mesh,w,vx,vy,vz,t:0,...more};shots.push(s);return s
+  }
   function attack(){
-    const w=weapons[weapon]
-    if(cool>0||charge?.riding)return
-    cool=w.wait;swing=0
+    const w=weapons[weapon],rate=boost>0?.5:1
+    if(cool>0||charge?.riding||time<(ready[w.id]||0))return
+    cool=min(w.wait,.3)*rate;ready[w.id]=time+w.wait*rate;swing=0;source=w.id
     const goal=aim().clone(),cx=me.x,cy=me.y+1.35,cz=me.z
     const d=new T.Vector3(goal.x-cx,goal.y-cy,goal.z-cz).normalize()
     me.yaw=atan2(look.x,look.z);me.face=.5
-    if(w.id==='rocket'||w.id==='book'){
-      const mesh=new T.Mesh(w.id==='rocket'?rocketShape:bookShape,heldMat)
-      mesh.position.set(cx+d.x*.9,cy+.15,cz+d.z*.9);scene.add(mesh)
-      const speed=w.id==='rocket'?62:21
-      shots.push({mesh,w,vx:d.x*speed,vy:d.y*speed+(w.id==='book'?5:0),vz:d.z*speed,t:0})
-      w.id==='rocket'?sound.launch():sound.swing()
-      return
-    }
-    if(w.id==='swarm'){
+    const hx=cx+d.x*.9,hy=cy+.15,hz=cz+d.z*.9
+    shoot[w.kind](w,{goal,d,cx,cy,cz,hx,hy,hz})
+  }
+  // One function per kind of weapon.
+  const shoot={
+    shot(w,{d,hx,hy,hz}){
+      const j=.012
+      fling(ammo[w.id],w,hx,hy,hz,(d.x+rnd(-j,j))*w.speed,(d.y+rnd(-j,j))*w.speed,(d.z+rnd(-j,j))*w.speed)
+      fx.puff(hx+d.x*.5,hy,hz+d.z*.5,{n:2,r:.08,size:.6,speed:.8,life:.1,color:w.tint,alpha:.8,hot:true})
+      w.id==='chalk'?sound.swing():sound.zap();shake=max(shake,.1)
+    },
+    lob(w,{d,hx,hy,hz}){fling(ammo[w.id],w,hx,hy,hz,d.x*22,d.y*22+5,d.z*22);sound.swing()},
+    split(w,p){shoot.lob(w,p)},
+    bounce(w,{d,hx,hy,hz}){const s=fling(ammo[w.id],w,hx,hy+.6,hz,d.x*25,d.y*25+4,d.z*25,{left:3});sound.swing();sound.yelp();cry(w.id,s.mesh.position,1)},
+    swarm(w,{goal,d}){
       sound.launch()
-      const side=new T.Vector3(cos(yaw),0,-sin(yaw))
-      for(let i=0;i<8;i++){
-        const mesh=new T.Mesh(missileShape,heldMat);mesh.visible=false;scene.add(mesh)
-        const a=(i-3.5)*4,spread=6
-        shots.push({mesh,w,home:goal.clone().add(new T.Vector3(rnd(-spread,spread),rnd(-3,4),rnd(-spread,spread))),
-          vx:d.x*16+side.x*a,vy:d.y*16+rnd(9,16),vz:d.z*16+side.z*a,t:-i*.07})
+      const side=new T.Vector3(cos(yaw),0,-sin(yaw)),n=w.count
+      for(let i=0;i<n;i++){
+        const a=(i-(n-1)/2)*34/n,e=w.spread
+        fling(ammo[w.id],w,0,-90,0,d.x*16+side.x*a,d.y*16+rnd(9,16),d.z*16+side.z*a,{home:goal.clone().add(new T.Vector3(rnd(-e,e),rnd(-3,e*.8),rnd(-e,e))),t:-i*.045}).mesh.visible=false
       }
-      return
-    }
-    if(w.id==='laser'){laser(goal);return}
-    if(w.id==='hole'){
+      if(w.big){toast('수강신청 시작!','정원 0명 남음');shake=max(shake,.4)}
+    },
+    beam(w,{goal}){laser(goal,w)},
+    hole(w,{goal,d,cx,cy,cz}){
       const slot=holes.find(h=>!h.pull)
       if(!slot)return
-      const l=min(60,goal.distanceTo(me)||60)
-      const x=cx+d.x*l,z=cz+d.z*l
-      slot.pull={x,y:max(cy+d.y*l,groundAt(x,z)+4),z,t:0,step:0,w};sound.warp()
-      return
-    }
-    if(w.id==='meteor'){
-      const mesh=new T.Group(),f=new T.Mesh(letter,letterMat);f.position.set(0,0,3.6)
-      const back=f.clone();back.position.z=-3.6;back.rotation.y=PI
-      mesh.add(new T.Mesh(meteorShape,meteorMat),f,back);mesh.rotation.y=yaw+PI;scene.add(mesh)
-      const g=max(goal.y,groundAt(goal.x,goal.z))
-      meteors.push({mesh,x:goal.x,y:g,z:goal.z,ox:-look.x*18+rnd(-30,30),oz:-look.z*18+rnd(-20,20),t:0,w})
-      sound.fall();if(meteors.length===1)toast('F학점이 내려옵니다')
-      crowd.scare(goal.x,goal.z,34)
-      return
-    }
-    if(w.id==='mega'){
-      fx.wave(cx+d.x*5,cy,cz+d.z*5,11,0xfff0c8,.45)
-      sound.trumpet();shake=max(shake,.35)
+      const l=min(70,goal.distanceTo(me)||70),x=cx+d.x*l,z=cz+d.z*l
+      slot.pull={x,y:max(cy+d.y*l,groundAt(x,z)+5),z,t:0,step:0,w};sound.warp()
+    },
+    drop(w,{goal}){
+      const y=max(goal.y,groundAt(goal.x,goal.z))
+      falls.push({mesh:stampMesh(),x:goal.x,y,z:goal.z,ox:0,oz:0,high:38,time:.3,t:0,w,tail:false});sound.swing()
+    },
+    rain(w,{goal}){
+      for(let i=0;i<w.count;i++){
+        const a=i*2.4,l=w.spread*Math.sqrt(i/w.count),x=goal.x+cos(a)*l,z=goal.z+sin(a)*l
+        const y=i?groundAt(x,z)+rnd(2,14):max(goal.y,groundAt(x,z))
+        falls.push({mesh:meteorMesh(.62),x,y,z,ox:-look.x*18+rnd(-24,24),oz:-look.z*18+rnd(-18,18),high:120,time:1,t:-i*.09,w,tail:true})
+      }
+      sound.fall();toast('전원 F','이의신청은 받지 않습니다');crowd.scare(goal.x,goal.z,40)
+    },
+    press(w,{goal}){
+      const y=groundAt(goal.x,goal.z)
+      const mesh=pressMesh;mesh.visible=true;mesh.rotation.y=yaw+PI
+      falls.push({mesh,x:goal.x,y,z:goal.z,ox:0,oz:0,high:150,time:.75,t:0,w,keep:.9})
+      sound.fall();toast('폐강','수강 인원이 미달되었습니다');crowd.scare(goal.x,goal.z,45)
+    },
+    orbit(w,{goal}){
+      orbit={x:goal.x,z:goal.z,y:groundAt(goal.x,goal.z),t:0,step:0,w};sound.warp();sound.launch();toast('GPU 100% 가동','랩실 전기가 나갔습니다')
+    },
+    nova(w){
+      nova={x:me.x,y:me.y,z:me.z,t:0,step:0,r:4,w}
+      fx.wave(me.x,me.y+1,me.z,w.r,w.tint,1.1);fx.wave(me.x,me.y+1,me.z,w.r*.6,0xfff4c8,.8)
+      sound.trumpet();sound.quake();shake=1.2;linger(.45);toast('종강!!!','모든 수업이 끝났습니다')
+      for(let i=0;i<7;i++)fx.puff(me.x,me.y+2,me.z,{n:16,r:1.5,size:.5,speed:26,life:2.2,color:[0xff5a5a,0xffd34d,0x5ad1ff,0x7dff8a,0xff8ae0,0xffffff,0xff9a3a][i],alpha:1,hot:i%2===0,drop:11,up:1.6})
+    },
+    runners(w,{goal,cx,cz}){
+      const a=atan2(goal.x-cx,goal.z-cz)
+      for(let i=0;i<w.count;i++){
+        const b=a+(i-(w.count-1)/2)*.17,x=cx+sin(b)*1.6,z=cz+cos(b)*1.6
+        const s=fling(ammo.lab,w,x,groundAt(x,z)+.95,z,sin(b)*17,0,cos(b)*17,{run:true,phase:i*1.7})
+        if(i%2)cry('lab',s.mesh.position,1)
+      }
+      sound.whistle()
+    },
+    cone(w,{d,cx,cy,cz}){
+      sound.launch();shake=max(shake,.22)
       const cone=(dx,dz)=>(dx*look.x+dz*look.z)/(hypot(dx,dz)*hypot(look.x,look.z)||1)>.72
       strikePeople(cx,cy,cz,w.reach,w.fling,cone)
-      for(const q of [4,8,12,16]){
+      for(const q of [3,7,11,15]){
         const x=cx+d.x*q,y=max(cy+d.y*q,groundAt(cx+d.x*q,cz+d.z*q)+1),z=cz+d.z*q
-        fx.puff(x,y,z,{n:6,r:q*.22,size:1.2+q*.12,speed:3,life:.5,color:0xfff3d6,alpha:.5})
+        fx.puff(x,y,z,{n:5,r:q*.2,size:.7+q*.12,speed:4,life:.35,color:w.tint,alpha:.55,hot:true})
         damage(x,y,z,w.r,w.power,11)
       }
-      crowd.scare(cx,cz,30)
-      return
+      if(random()<.2)crowd.scare(cx,cz,26)
+    },
+    melee(w,{d,cx,cy,cz}){
+      sound.swing()
+      const heavy=w.id==='hammer'
+      setTimeout(()=>{
+        source=w.id
+        // A melee blow lands on the first thing in reach.
+        let hit=null,x=cx+d.x*w.reach*.6,y=cy+d.y*w.reach*.6,z=cz+d.z*w.reach*.6
+        for(let q=.3;q<=w.reach;q+=.15){
+          hit=campus.blocked(cx+d.x*q,cy+d.y*q,cz+d.z*q)
+          if(hit){x=cx+d.x*q;y=cy+d.y*q;z=cz+d.z*q;break}
+        }
+        const front=(dx,dz)=>(dx*look.x+dz*look.z)>-.3
+        const n=strikePeople(cx+look.x*1.2,cy,cz+look.z*1.2,w.reach*.72,w.fling,front)
+        if(n){sound.punch();sound.yelp();shake=max(shake,.16);if(n>2)linger(.12)}
+        const broke=damage(x,y,z,w.r,w.power,heavy?7:4)
+        if(hit===buddha){bless();return}
+        if(broke){
+          sound.crack();shake=max(shake,heavy?.45:.18)
+          fx.puff(x,y,z,{n:heavy?16:6,r:.3,size:.28,speed:9,life:.5,color:0xffb050,alpha:1,hot:true,drop:12})
+          if(heavy)fx.wave(x,y,z,3.4,0xffd8a0,.3)
+        }
+        else if(hit){sound.punch();fx.puff(x,y,z,{n:6,r:.3,size:.9,speed:2,life:.7})}
+      },heavy?70:35)
     }
-    sound.swing()
-    setTimeout(()=>{
-      // A melee blow lands on the first thing in reach.
-      let hit=null,x=cx+d.x*w.reach*.6,y=cy+d.y*w.reach*.6,z=cz+d.z*w.reach*.6
-      for(let q=.3;q<=w.reach;q+=.15){
-        hit=campus.blocked(cx+d.x*q,cy+d.y*q,cz+d.z*q)
-        if(hit){x=cx+d.x*q;y=cy+d.y*q;z=cz+d.z*q;break}
-      }
-      const front=(dx,dz)=>(dx*look.x+dz*look.z)>-.3
-      const n=strikePeople(cx+look.x*1.2,cy,cz+look.z*1.2,w.reach*.72,w.fling,front)
-      if(n){sound.punch();sound.yelp();shake=max(shake,.14)}
-      const broke=damage(x,y,z,w.r,w.power,w.id==='hammer'?7:4)
-      if(hit===buddha){bless();return}
-      if(broke){
-        sound.crack();shake=max(shake,w.id==='hammer'?.45:.18)
-        fx.puff(x,y,z,{n:w.id==='hammer'?16:6,r:.3,size:.28,speed:9,life:.5,color:0xffb050,alpha:1,hot:true,drop:12})
-        if(w.id==='hammer')fx.wave(x,y,z,3.4,0xffd8a0,.3)
-      }
-      else if(hit){sound.punch();fx.puff(x,y,z,{n:6,r:.3,size:.9,speed:2,life:.7})}
-    },w.id==='hammer'?70:35)
   }
-  function laser(goal){
+  function laser(goal,w){
     // The beam starts at the muzzle and burns whatever lies along it.
     const from=new T.Vector3(me.x-cos(yaw)*.35+look.x*.9,me.y+1.5,me.z+sin(yaw)*.35+look.z*.9),to=goal.clone().sub(from),far=min(170,to.length())
     to.normalize()
     const end=from.clone().addScaledVector(to,far)
     beam.position.copy(from);beam.lookAt(end);beamTime=.12;beam.visible=true;beam.userData.far=far
-    if(damage(end.x,end.y,end.z,2.5,1.3,5)&&random()<.3)sound.crack()
+    if(damage(end.x,end.y,end.z,w.r,w.power,5)&&random()<.3)sound.crack()
     if(campus.blocked(end.x+to.x*.4,end.y+to.y*.4,end.z+to.z*.4)===buddha)bless()
-    fx.puff(end.x,end.y,end.z,{n:9,r:.4,size:.4,speed:10,life:.7,color:0x59dcff,alpha:1,hot:true,drop:14})
-    fx.puff(end.x,end.y,end.z,{n:2,r:.3,size:2.6,speed:1,life:.2,color:0x7fe6ff,alpha:.9,hot:true})
+    fx.puff(end.x,end.y,end.z,{n:9,r:.4,size:.4,speed:10,life:.7,color:0xff8a5a,alpha:1,hot:true,drop:14})
+    fx.puff(end.x,end.y,end.z,{n:2,r:.3,size:2.6,speed:1,life:.2,color:w.tint,alpha:.9,hot:true})
     if(random()<.35)fx.burn(end.x,end.y,end.z,1.5)
+    if(random()<.03)cry(w.id,end)
     sound.zap();shake=max(shake,.17)
     const along=(o,h)=>{
       const t=(o.x-from.x)*to.x+(o.y+h-from.y)*to.y+(o.z-from.z)*to.z
       return t>0&&t<far+1&&hypot(from.x+to.x*t-o.x,from.y+to.y*t-o.y-h,from.z+to.z*t-o.z)
     }
-    for(const s of crowd.students){const q=s.state!=='fly'&&along(s,.9);if(q!==false&&q<1){crowd.knock(s,to.x,to.z,15);hits++;power=min(100,power+1)}}
-    for(const c of traffic.list){const q=c.state!=='gone'&&c.state!=='fly'&&along(c,.7);if(q!==false&&q<1.8){traffic.strike(c,to.x,to.z,8,.7);hits++}}
+    for(const s of crowd.students){const q=standing(s)&&along(s,.9);if(q!==false&&q<1){crowd.knock(s,to.x,to.z,15);struck(1,s)}}
+    for(const c of traffic.list){const q=c.state!=='gone'&&c.state!=='fly'&&along(c,.7);if(q!==false&&q<1.8){traffic.strike(c,to.x,to.z,8,.7);struck(1)}}
   }
   function wonders(dt){
     beamTime-=dt;beam.visible=beamTime>0
-    if(beam.visible){const k=.7+random()*.5,f=beam.userData.far;beamCore.scale.set(.07*k,.07*k,f);beamHalo.scale.set(.24*k,.24*k,f)}
-    for(let i=meteors.length-1;i>=0;i--){
-      const q=meteors[i];q.t+=dt
-      const k=1-min(1,q.t/1.15),x=q.x+q.ox*k,y=q.y+130*k,z=q.z+q.oz*k
+    if(beam.visible){const k=.7+random()*.5,f=beam.userData.far;beamCore.scale.set(.09*k,.09*k,f);beamHalo.scale.set(.34*k,.34*k,f)}
+    for(let i=falls.length-1;i>=0;i--){
+      const q=falls[i];q.t+=dt
+      q.mesh.visible=q.t>0
+      if(q.t<0)continue
+      const k=1-min(1,q.t/q.time),x=q.x+q.ox*k,z=q.z+q.oz*k
+      let y=q.y+q.high*k
+      if(q.done){
+        // The giant stamp rests for a moment, then is lifted off again.
+        const up=max(0,q.t-q.time-q.keep);y=q.y+up*up*160
+        if(up>1){q.mesh.visible=false;falls.splice(i,1);continue}
+      }
       q.mesh.position.set(x,y,z)
-      fx.puff(x,y+2,z,{n:7,r:2.2,size:5,speed:3,life:.6,color:0xff6a18,alpha:.7,hot:true})
-      fx.puff(x,y+4,z,{n:2,r:2,size:5,speed:2,life:1.6,color:0x4a403a,alpha:.5})
-      if(k===0){
-        scene.remove(q.mesh);meteors.splice(i,1)
-        explode(q.x,q.y+1,q.z,q.w);sound.quake();shake=1.3;linger(.5)
-        fx.wave(q.x,q.y+2,q.z,34,0xff7a30,1.1)
-        for(let a=0;a<18;a++)fx.puff(q.x+cos(a*.35)*11,groundAt(q.x+cos(a*.35)*11,q.z+sin(a*.35)*11)+1,q.z+sin(a*.35)*11,{n:2,r:2,size:7,speed:5,life:3,alpha:.45})
+      if(q.tail){
+        fx.puff(x,y+2,z,{n:3,r:1.6,size:4,speed:3,life:.5,color:0xff6a18,alpha:.7,hot:true})
+        if(random()<.5)fx.puff(x,y+4,z,{n:1,r:2,size:4.5,speed:2,life:1.4,color:0x4a403a,alpha:.5})
+      }
+      if(k===0&&!q.done){
+        if(q.keep)q.done=true
+        else{scene.remove(q.mesh);falls.splice(i,1)}
+        explode(q.x,q.y+1,q.z,q.w);cry(q.w.id,q)
+        if(q.w.big){
+          sound.quake();shake=1.3;linger(.4)
+          if(q.keep){
+            damage(q.x,q.y+20,q.z,q.w.r*.8,q.w.power,2);fx.wave(q.x,q.y+2,q.z,40,q.w.tint,1.1)
+            for(let a=0;a<20;a++){const X=q.x+cos(a*.314)*19,Z=q.z+sin(a*.314)*19;fx.puff(X,groundAt(X,Z)+1,Z,{n:2,r:2,size:7,speed:6,life:2.6,alpha:.45})}
+          }
+        }
       }
     }
     for(const h of holes)if(h.pull)swallow(h,dt)
+    if(nova){
+      const n=nova;n.t+=dt;n.step+=dt
+      if(n.step>.09){
+        n.step=0;n.r=min(n.w.r,n.r+n.w.r*.1);source=n.w.id
+        damage(n.x,n.y+2,n.z,n.r,n.w.power,10);strikePeople(n.x,n.y+1,n.z,n.r,n.w.fling)
+        if(hypot(n.x-buddha.x,n.z-buddha.z)<n.r)bless('부처님은 종강이 없으십니다')
+        for(let a=0;a<14;a++){const b=a*.449+n.r,X=n.x+cos(b)*n.r,Z=n.z+sin(b)*n.r;fx.puff(X,groundAt(X,Z)+1,Z,{n:1,r:1,size:5,speed:4,life:1.2,alpha:.4});fx.puff(X,groundAt(X,Z)+1,Z,{n:1,r:1,size:1.6,speed:5,life:.6,color:n.w.tint,alpha:1,hot:true})}
+        if(n.r>=n.w.r){crowd.scare(n.x,n.z,90,true);nova=null}
+      }
+    }
+    pillar.visible=!!orbit
+    if(orbit){
+      const o=orbit,g=aim(),dx=g.x-o.x,dz=g.z-o.z,l=hypot(dx,dz)||1,m=min(l,34*dt);o.t+=dt;o.step+=dt
+      o.x+=dx/l*m;o.z+=dz/l*m;o.y=groundAt(o.x,o.z)
+      const k=min(1,o.t*4)*min(1,max(0,3.4-o.t)*4)*(.88+random()*.24)
+      pillar.position.set(o.x,o.y+170,o.z);pillarCore.scale.set(1.5*k,1.5*k,170);pillarHalo.scale.set(4.4*k,4.4*k,170)
+      fx.puff(o.x,o.y+1,o.z,{n:5,r:3,size:2.2,speed:13,life:.6,color:o.w.tint,alpha:.9,hot:true,drop:10})
+      shake=max(shake,clamp(.7-hypot(o.x-me.x,o.z-me.z)/160,.15,.6))
+      if(o.step>.1){
+        o.step=0;source=o.w.id
+        for(const h of [2,11,20,29])damage(o.x,o.y+h,o.z,o.w.r,o.w.power*.6,6)
+        strikePeople(o.x,o.y+1,o.z,o.w.r+1.5,o.w.fling)
+        fx.burn(o.x,o.y,o.z,4);fx.puff(o.x,o.y+1,o.z,{n:2,r:3,size:5,speed:5,life:1.8,color:0x4d4540,alpha:.45})
+        if(random()<.4)fx.wave(o.x,o.y+1,o.z,12,o.w.tint,.4)
+        if(hypot(o.x-buddha.x,o.z-buddha.z)<o.w.r+2)bless('위성도 비켜 갔습니다')
+        sound.boom()
+      }
+      if(o.t>3.4)orbit=null
+    }
   }
   function swallow(slot,dt){
-    const {g:hole,disk,pull:p}=slot;p.t+=dt;p.step+=dt
-    const size=min(1,p.t*2)*(2.1+.25*sin(p.t*17))*(p.t>3.3?max(.05,(3.7-p.t)/.4):1)
+    const {g:hole,disk,pull:p}=slot;p.t+=dt;p.step+=dt;source=p.w.id
+    const size=min(1,p.t*2)*(3.1+.3*sin(p.t*17))*(p.t>2.7?max(.05,(3.1-p.t)/.4):1)
     hole.visible=true;hole.position.set(p.x,p.y,p.z);hole.scale.setScalar(size);disk.rotation.z+=dt*7;hole.rotation.y+=dt*.8
-    const R=26,drag=(s,h)=>{
+    const R=p.w.r*1.9,drag=(s,h)=>{
       const dx=p.x-s.x,dy=p.y-s.y-h,dz=p.z-s.z,l=hypot(dx,dy,dz)
       if(l>R)return
-      if(s.state!=='fly')Object.assign(s,{state:'fly',vx:0,vy:3,vz:0,t:0,spin:rnd(4,9),roll:rnd(-4,4),bounced:false,drop:1,sx:rnd(-4,4),sz:rnd(-4,4)}),s.y+=.2,hits++
+      if(s.state!=='fly')Object.assign(s,{armL:undefined,armR:undefined,state:'fly',vx:0,vy:3,vz:0,t:0,spin:rnd(4,9),roll:rnd(-4,4),bounced:false,drop:1,sx:rnd(-4,4),sz:rnd(-4,4)}),s.y+=.2,struck(1,s)
       const f=(1.3-l/R)*62*dt,k=max(0,1-dt*2.2)
       s.vx=s.vx*k+dx/(l+.5)*f-dz/(l+1)*f*.5;s.vz=s.vz*k+dz/(l+.5)*f+dx/(l+1)*f*.5;s.vy=s.vy*k+(dy/(l+.5)*f+20*dt)
     }
-    for(const s of crowd.students)drag(s,.9)
+    for(const s of crowd.students)if(s.state!=='away')drag(s,.9)
     for(const c of traffic.list)if(c.state!=='gone')drag(c,.7)
-    for(let i=0;i<3;i++){
+    for(let i=0;i<4;i++){
       // Sparks start on a circle and stream inwards.
-      const a=random()*6.3,r=rnd(8,18),x=p.x+cos(a)*r,z=p.z+sin(a)*r
-      fx.puff(p.x+cos(a)*3.2,p.y+rnd(-1,1),p.z+sin(a)*3.2,{n:1,r:.2,size:.8,speed:1,life:.35,color:0xb070ff,alpha:1,hot:true})
-      fx.puff(x,max(p.y+rnd(-6,6),groundAt(x,z)+.5),z,{n:1,r:.3,size:1.6,speed:1,life:.7,color:0x8f7fa8,alpha:.35})
+      const a=random()*6.3,r=rnd(10,28),x=p.x+cos(a)*r,z=p.z+sin(a)*r
+      fx.puff(p.x+cos(a)*4.5,p.y+rnd(-1,1),p.z+sin(a)*4.5,{n:1,r:.2,size:.9,speed:1,life:.35,color:0xb070ff,alpha:1,hot:true})
+      fx.puff(x,max(p.y+rnd(-6,6),groundAt(x,z)+.5),z,{n:1,r:.3,size:1.8,speed:1,life:.7,color:0x8f7fa8,alpha:.35})
     }
-    shake=max(shake,clamp(.55-hypot(p.x-me.x,p.z-me.z)/110,.12,.5))
-    if(p.step>.2&&p.t<3.3){p.step=0;if(damage(p.x,p.y,p.z,min(12,3+p.t*3.2),.95,-7)&&random()<.6)sound.crack()}
-    if(p.t>=3.7){
+    shake=max(shake,clamp(.6-hypot(p.x-me.x,p.z-me.z)/110,.12,.55))
+    if(p.step>.18&&p.t<2.7){p.step=0;if(damage(p.x,p.y,p.z,min(p.w.r*.85,3+p.t*6),2.2,-7)&&random()<.6)sound.crack()}
+    if(p.t>=3.1){
       slot.pull=null;hole.visible=false
-      explode(p.x,p.y,p.z,{...p.w,tint:0xa860ff});fx.wave(p.x,p.y,p.z,26,0xc090ff,.9);sound.quake();linger(.4);shake=1.3
+      explode(p.x,p.y,p.z,p.w);fx.wave(p.x,p.y,p.z,34,0xc090ff,.9);sound.quake();linger(.4);shake=1.3
     }
   }
   function flyShots(dt){
     for(let i=shots.length-1;i>=0;i--){
-      const s=shots[i],p=s.mesh.position;s.t+=dt
+      const s=shots[i],p=s.mesh.position,kind=s.w.kind;s.t+=dt
       if(s.t<0)continue
       if(s.home){
         if(!s.mesh.visible){s.mesh.visible=true;p.set(me.x-cos(yaw)*.4,me.y+1.7,me.z+sin(yaw)*.4)}
@@ -436,31 +574,74 @@ function boot(){
         s.vx+=(dx/l*v-s.vx)*k;s.vy+=(dy/l*v-s.vy)*k;s.vz+=(dz/l*v-s.vz)*k
         if(l<2.2)s.t=9
       }
-      const book=s.w.id==='book',n=5
-      if(book)s.vy-=20*dt
+      const heavy=kind==='lob'||kind==='split'||kind==='bounce',n=5
+      if(heavy)s.vy-=20*dt
       let done=false
       for(let k=0;k<n&&!done;k++){
-        const x=p.x+s.vx*dt/n,y=p.y+s.vy*dt/n,z=p.z+s.vz*dt/n
-        const wall=campus.blocked(x,y,z),g=groundAt(x,z)
-        if(book){
-          if(wall){s.vx*=-.4;s.vz*=-.4;s.vy*=.6;continue}
-          if(y<g+.2){p.set(x,g+.2,z);s.vy=abs(s.vy)*.42;s.vx*=.7;s.vz*=.7;continue}
-        }else if(wall||y<g||traffic.list.some(c=>c.state!=='gone'&&hypot(c.x-x,c.y+.7-y,c.z-z)<1.9)||crowd.students.some(c=>abs(c.x-x)<.6&&abs(c.z-z)<.6&&y>c.y&&y<c.y+1.8))done=true
+        const x=p.x+s.vx*dt/n,z=p.z+s.vz*dt/n,g=groundAt(x,z)
+        const y=s.run?g+.95+abs(sin(s.t*13+s.phase))*.18:p.y+s.vy*dt/n
+        const wall=campus.blocked(x,y,z)
+        if(heavy){
+          if(wall||y<g+.3){
+            if(kind==='bounce'){
+              // The freeloader goes off at every bounce.
+              explode(p.x,p.y,p.z,s.w)
+              if(--s.left<=0){done='quiet';break}
+            }
+            if(wall){s.vx*=-.4;s.vz*=-.4;s.vy*=.6;if(kind==='bounce')s.vy=9;break}
+            p.set(x,g+.3,z);s.vy=kind==='bounce'?10:abs(s.vy)*.42;s.vx*=.75;s.vz*=.75;break
+          }
+        }else if(wall||(!s.run&&y<g)||traffic.list.some(c=>c.state!=='gone'&&hypot(c.x-x,c.y+.7-y,c.z-z)<1.9)||(!s.run&&crowd.students.some(c=>c.state!=='away'&&abs(c.x-x)<.6&&abs(c.z-z)<.6&&y>c.y&&y<c.y+1.8)))done=true
         p.set(x,y,z)
       }
-      if(book){s.mesh.rotation.x+=dt*9;s.mesh.rotation.y+=dt*4;if(s.t>2)done=true}
+      if(s.run){
+        s.mesh.rotation.set(.25,atan2(s.vx,s.vz),sin(s.t*13+s.phase)*.16,'YXZ')
+        if(random()<.3)fx.puff(p.x,p.y-.8,p.z,{n:1,r:.2,size:.9,speed:.6,life:.5,alpha:.4})
+        if(s.t>3.2)done=true
+      }else if(heavy){s.mesh.rotation.x+=dt*9;s.mesh.rotation.y+=dt*4;if(s.t>(s.fuse||s.w.fuse||6))done=done||true}
       else{
         s.mesh.lookAt(p.x+s.vx,p.y+s.vy,p.z+s.vz)
-        fx.puff(p.x,p.y,p.z,{n:1,r:.1,size:1,speed:.5,life:.9,color:0xe8e0d4,alpha:.5})
-        fx.puff(p.x,p.y,p.z,{n:2,r:.1,size:.9,speed:.8,life:.16,color:0xff9030,alpha:1,hot:true})
+        if(kind==='shot'){if(random()<.6)fx.puff(p.x,p.y,p.z,{n:1,r:.05,size:.5,speed:.3,life:.16,color:s.w.tint,alpha:.8,hot:true})}
+        else{
+          if(random()<.5)fx.puff(p.x,p.y,p.z,{n:1,r:.1,size:1,speed:.5,life:.7,color:0xe8e0d4,alpha:.4})
+          fx.puff(p.x,p.y,p.z,{n:1,r:.1,size:.9,speed:.8,life:.18,color:s.w.tint||0xff9030,alpha:1,hot:true})
+        }
         if(s.t>4)done=true
       }
-      if(done){scene.remove(s.mesh);shots.splice(i,1);explode(p.x,p.y,p.z,s.w)}
+      if(!done)continue
+      scene.remove(s.mesh);shots.splice(i,1)
+      if(done==='quiet')continue
+      if(kind==='shot'){pop(p.x,p.y,p.z,s.w);continue}
+      explode(p.x,p.y,p.z,s.w);cry(s.w.id,p)
+      if(kind==='split'&&!s.child)for(let a=0;a<4;a++){
+        const b=a*PI/2+rnd(0,1)
+        fling(ammo.final,s.w,p.x,p.y+.6,p.z,cos(b)*9,rnd(8,12),sin(b)*9,{child:true,fuse:.65+a*.13})
+      }
     }
+  }
+  // A small burst for the rapid-fire guns.
+  function pop(x,y,z,w){
+    source=w.id
+    if(campus.blocked(x,y,z)===buddha||hypot(x-buddha.x,z-buddha.z)<buddha.r+.4&&y<buddha.high)bless()
+    if(damage(x,y,z,w.r,w.power,6)&&random()<.5)sound.crack()
+    strikePeople(x,y,z,w.r*.85,w.fling)
+    fx.puff(x,y,z,{n:7,r:.3,size:.35,speed:9,life:.5,color:w.tint,alpha:1,hot:true,drop:12})
+    fx.puff(x,y,z,{n:2,r:.4,size:1.8,speed:2,life:.2,color:w.tint,alpha:.7,hot:true})
+    if(random()<.25)fx.burn(x,y,z,1.4)
+    if(random()<.1)crowd.scare(x,z,18)
+  }
+
+  // --- the Q move, one per role ---
+  function special(){
+    if(power<100||charge)return
+    if(role.id==='student')return callElephant()
+    power=0;track('special')
+    if(role.id==='grad'){boost=9;sound.trumpet();toast('카페인 각성!','9초 동안 연사 두 배, 이동 1.5배');fx.wave(me.x,me.y+1,me.z,14,0xc8ff3d,.7)}
+    else{crowd.freeze(9);sound.bell();toast('기습 퀴즈!','9초 동안 모두 손 들고 정지 · 맞히면 점수 3배');fx.wave(me.x,me.y+1,me.z,60,0xfff0b0,1)}
   }
   function callElephant(){
     if(power<100||charge)return
-    power=0;camera.getWorldDirection(look)
+    power=0;track('special');camera.getWorldDirection(look)
     const l=hypot(look.x,look.z)||1,dx=look.x/l,dz=look.z/l
     charge={x:me.x-dx*9,z:me.z-dz*9,dx,dz,t:0,step:0}
     charge.y=groundAt(charge.x,charge.z)
@@ -475,7 +656,7 @@ function boot(){
     elephant.position.set(c.x,c.y+abs(sin(c.t*11))*.35,c.z);elephant.rotation.x=sin(c.t*11)*.05
     legs.forEach((l,i)=>l.rotation.x=sin(c.t*11+(i%3?PI:0))*.7)
     if(c.step>.11){
-      c.step=0
+      c.step=0;source='elephant'
       if(damage(c.x+c.dx*3,c.y+3.2,c.z+c.dz*3,5.2,4,8))sound.crack()
       strikePeople(c.x+c.dx*2,c.y+1.5,c.z+c.dz*2,4,25)
       fx.puff(c.x,c.y+.3,c.z,{n:4,r:1.4,size:3,speed:2,life:1.1})
@@ -488,11 +669,129 @@ function boot(){
     }
   }
 
+  // --- the game: combo, missions, guards, items, clock ---
+  const LENGTH=300
+  let left=LENGTH,timed=true,over=false,combo=0,comboTime=0,best=0,caught=0,boost=0,source='',stars=0,grace=0,begun=false
+  let mission=null,progress=0,done=0
+  const standing=s=>s.state!=='fly'&&s.state!=='away'
+  const mult=()=>1+min(4,floor(combo/20)*.5)
+  function bump(n){combo+=n;comboTime=3.2;best=max(best,combo);track('combo',combo)}
+  function struck(n,s){
+    hits+=n;score+=n*.4*mult()*(crowd.frozen?3:1);power=min(100,power+n*1.2);bump(n)
+    if(s){
+      track('people',n);track('w:'+source,n)
+      if(!me.ground&&me.jumps>1)track('air',n)
+      if(s.guard){track('guard',n);score+=2*mult()}
+      if(random()<.25)cry(source,s)
+    }
+  }
+  function track(type,n=1){
+    if(!mission||over||mission.type!==type)return
+    progress=mission.peak?max(progress,n):progress+n
+    if(progress<mission.n)return
+    done++;const bonus=timed?'+20초 · 게이지 +40%':'게이지 +40%'
+    if(timed)left+=20
+    power=min(100,power+40);score+=20*mult();sound.good();toast('미션 완료',bonus)
+    nextMission()
+  }
+  function nextMission(){
+    const last=mission,list=missions.filter(m=>m!==last&&(!m.role||m.role===role.id)&&!(m.type==='building'&&total-wrecked<m.n))
+    mission=last?list[floor(random()*list.length)]:missions[0];progress=0
+  }
+  // Short words that pop out of the world.
+  const words={bat:['홈런!','장외!'],hammer:['쾅!'],rider:['저 발표만 할게요','자료조사 했어요…','카톡 이제 봤어요'],zip:['제출 완료!','지각 제출 -10점'],click:['마감!','정원 초과','다음 기회에'],end:['종강!'],
+    paper:['리젝!','Major!','다시 쓰세요'],can:['각성!'],review:['추가 실험!','영어 교정!','인용 누락!'],final:['진짜최종','찐최종','최종v27','이게최종','최종_수정'],hole:['졸업이…'],
+    chalk:['거기 졸지 마!','딱!'],roll:['결석!','지각!'],stamp:['F!','재수강!'],pointer:['중요!','시험에 나옴'],lab:['네 교수님!','넵!','주말 괜찮습니다…'],rain:['F!'],close:['폐강!']}
+  const pops=[];let popAt=0
+  for(let i=0;i<14;i++){const e=document.createElement('b');e.hidden=true;$('#pops').append(e);pops.push({e,t:0})}
+  function cry(id,p,sure){
+    const w=words[id];if(!w||(!sure&&time-popAt<.12))return
+    popAt=time
+    const o=pops.reduce((a,b)=>b.t<a.t?b:a);o.t=.9;o.x=p.x;o.y=p.y+2;o.z=p.z;o.e.textContent=w[floor(random()*w.length)]
+  }
+  function drawPops(dt){
+    for(const o of pops){
+      if(o.t<=0){o.e.hidden=true;continue}
+      o.t-=dt;o.y+=dt*2.4;v.set(o.x,o.y,o.z).project(camera)
+      o.e.hidden=v.z>1||abs(v.x)>1||abs(v.y)>1
+      if(!o.e.hidden){o.e.style.opacity=min(1,o.t*3);o.e.style.transform=`translate(${(v.x*.5+.5)*innerWidth}px,${(-v.y*.5+.5)*innerHeight}px) translate(-50%,-50%) scale(${1+max(0,o.t-.75)*4})`}
+    }
+  }
+  // Things to pick up.
+  const goods=[['🍱','학식 +15초',()=>{if(timed)left+=15;else power=min(100,power+30)}],['☕','커피 · 7초 동안 연사 두 배',()=>boost=max(boost,7)],['🔋','게이지 +50%',()=>power=min(100,power+50)]]
+  const items=[0,1,2,3,4].map(i=>{
+    const c=document.createElement('canvas');c.width=c.height=128
+    const g=c.getContext('2d'),good=goods[i%3];g.fillStyle='#fff8ea';g.strokeStyle='#e8571a';g.lineWidth=8;g.beginPath();g.arc(64,64,56,0,7);g.fill();g.stroke()
+    g.font='64px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(good[0],64,70)
+    const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace
+    const o=new T.Sprite(new T.SpriteMaterial({map:t,fog:false}));o.scale.setScalar(1.5);o.visible=false;scene.add(o)
+    return {o,good,wait:i*2}
+  })
+  function gather(dt){
+    for(const it of items){
+      const p=it.o.position
+      if(!it.o.visible){
+        if((it.wait-=dt)>0)continue
+        const s=crowd.spot(me,14,70);if(!s){it.wait=2;continue}
+        p.set(s.x,groundAt(s.x,s.z)+1.3,s.z);it.y=p.y;it.o.visible=true
+      }
+      p.y=it.y+sin(time*3+it.wait)*.18
+      const d=hypot(p.x-me.x,p.z-me.z)
+      if(d>130)it.o.visible=false
+      else if(d<1.8&&abs(p.y-me.y-1)<2.2){
+        it.o.visible=false;it.wait=rnd(8,16);it.good[2]();sound.good();track('item');toast(it.good[0]+' '+it.good[1])
+        fx.puff(p.x,p.y,p.z,{n:18,r:.3,size:.4,speed:6,life:.6,color:0xffd34d,alpha:1,hot:true})
+      }
+    }
+  }
+  crowd.onCatch(s=>{
+    if(time<grace||over)return
+    grace=time+6;caught++;combo=0;s.slow=3.5
+    const dx=me.x-s.x,dz=me.z-s.z,l=hypot(dx,dz)||1
+    me.vx=dx/l*14;me.vz=dz/l*14;me.vy=7;me.ground=false;me.jumps=me.style=1;me.air=0;shake=max(shake,.7)
+    if(timed)left=max(1,left-5)
+    sound.whistle();sound.punch();toast(role.caught,timed?'-5초 · 콤보 초기화':'콤보 초기화')
+  })
+  let watch=0,lastTick=99
+  function rules(dt){
+    if((comboTime-=dt)<0)combo=0
+    if(boost>0){boost-=dt;fx.puff(me.x,me.y+.5,me.z,{n:1,r:.4,size:.5,speed:2,life:.5,color:0xc8ff3d,alpha:.9,hot:true})}
+    gather(dt)
+    if((watch-=dt)<0){
+      watch=.5
+      const n=min(5,floor(wrecked/3)+(hits>=12)+(hits>=80))
+      if(n>stars){sound.whistle();toast('경비 출동 '+'★'.repeat(n),'잡히면 시간을 뺏깁니다')}
+      stars=n;crowd.police(touch?n:Math.ceil(n*1.6),me)
+    }
+    if(!timed)return
+    const was=left;left-=dt
+    if(was>60&&left<=60)toast('1분 남았습니다','종강이 코앞이에요')
+    if(left<10&&Math.ceil(left)!==lastTick){lastTick=Math.ceil(left);sound.tick()}
+    if(left<=0)finish()
+  }
+  const store=(()=>{try{return JSON.parse(localStorage.getItem('dongguk-smash')||'{}')||{}}catch{return {}}})()
+  function finish(){
+    if(over)return
+    over=true;running=false;firing=false;keys.clear();document.body.classList.remove('playing')
+    if(document.pointerLockElement)document.exitPointerLock()
+    const [,g,line]=gradeOf(wrecked),old=store[role.id],record=wrecked>0&&(!old||wrecked>old.n||(wrecked===old.n&&score>old.score))
+    if(record){store[role.id]={n:wrecked,score};try{localStorage.setItem('dongguk-smash',JSON.stringify(store))}catch{}}
+    $('#grade').textContent=g;$('#grade-line').textContent=line
+    $('#card-role').textContent=role.icon+' '+role.name+(record?' · 최고 기록':'')
+    $('#card').innerHTML=[['철거한 건물',wrecked+' / '+total],['피해액',money(score)],['때린 횟수',hits+'번'],['최고 콤보',best],['끝낸 미션',done+'개'],['경비원에게 잡힘',caught+'번']].map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('')
+    $('#on').hidden=wrecked===total
+    $('#result').hidden=false;sound.bell();records()
+  }
+  const money=s=>s<1e4?s.toFixed(1)+'억 원':(s/1e4).toFixed(2)+'조 원'
+  function records(){for(const r of roles){const b=store[r.id],e=$('#best-'+r.id);if(e)e.textContent=b?`최고 ${gradeOf(b.n)[1]} · ${b.n}동`:'기록 없음'}}
+
   // --- movement ---
+  const CEILING=135
   function jump(){
-    if(me.jumps>=5)return
-    const n=++me.jumps
-    me.vy=[9.2,10.5,11,11.8,17][n-1];me.ground=false;me.y+=.02;me.air=0
+    // Any number of jumps, up to a ceiling from which the whole campus can be seen.
+    const count=++me.jumps,n=count<6?count:2+(count-2)%4,room=max(0,CEILING-me.y)
+    me.style=n;me.vy=min([9.2,10.5,11,11.8,17][n-1]+(count>5?3:0),Math.sqrt(44*room)+1.5);me.ground=false;me.y+=.02;me.air=0
+    if(room<4&&time-(me.told||-99)>12){me.told=time;toast('여기가 최고 높이','아래를 내려다보세요 · 착지하면 내려찍기')}
     if(n>1){
       sound.swing()
       fx.puff(me.x,me.y+.1,me.z,{n:9,r:.4,size:.9,speed:2.4,life:.5,color:0xffffff,up:.3,alpha:.7})
@@ -509,7 +808,9 @@ function boot(){
     let f=(keys.has('KeyW')||keys.has('ArrowUp'))-(keys.has('KeyS')||keys.has('ArrowDown'))-stick.y
     let r=(keys.has('KeyD')||keys.has('ArrowRight'))-(keys.has('KeyA')||keys.has('ArrowLeft'))+stick.x
     const l=hypot(f,r);if(l>1){f/=l;r/=l}
-    const speed=keys.has('ShiftLeft')||keys.has('ShiftRight')||hypot(stick.x,stick.y)>.92?13:7.2
+    let speed=keys.has('ShiftLeft')||keys.has('ShiftRight')||hypot(stick.x,stick.y)>.92?13:7.2
+    if(boost>0)speed*=1.5
+    if(!me.ground)speed*=1+min(1.2,max(0,me.y-groundAt(me.x,me.z))/50)
     const tx=(sin(yaw)*f-cos(yaw)*r)*speed,tz=(cos(yaw)*f+sin(yaw)*r)*speed,k=min(1,dt*(me.ground?12:3.2))
     me.vx+=(tx-me.vx)*k;me.vz+=(tz-me.vz)*k
     // Small steps keep fast movement from passing through a wall.
@@ -528,15 +829,16 @@ function boot(){
     const floorY=campus.floorAt(me.x,me.z,me.y+.65)
     if(ny<=floorY||(me.ground&&me.vy<=0&&ny-floorY<.45)){
       if(!me.ground&&me.vy<-13){fx.puff(me.x,floorY,me.z,{n:10,r:.7,size:1.6,speed:3,life:.8,up:.3});shake=max(shake,.25)}
-      const slam=!me.ground&&me.jumps===5&&me.vy<-9
+      const drop=(me.top??floorY)-floorY,slam=!me.ground&&drop>11;me.top=undefined
       ny=floorY;me.vy=0;me.ground=true;me.jumps=0
       if(slam){
-        // The fifth jump ends in a ground slam.
-        sound.boom();shake=max(shake,.8);fx.wave(me.x,floorY+.4,me.z,9,0xffa040,.5);fx.burn(me.x,floorY,me.z,3)
-        fx.puff(me.x,floorY+.3,me.z,{n:16,r:1.6,size:2.6,speed:6,life:1.1,up:.4})
-        strikePeople(me.x,floorY+1,me.z,7,19);damage(me.x,floorY+.2,me.z,3.4,2,7)
+        // Coming down from high up ends in a ground slam, harder the longer the fall.
+        const f=min(1,drop/110),r=3.4+f*9
+        sound.boom();if(f>.5){sound.quake();linger(.35)}shake=max(shake,.8+f*.5);fx.wave(me.x,floorY+.4,me.z,9+f*26,0xffa040,.5+f*.4);fx.burn(me.x,floorY,me.z,r)
+        fx.puff(me.x,floorY+.3,me.z,{n:16+f*20,r:1.6+f*4,size:2.6+f*3,speed:6+f*8,life:1.1+f,up:.4})
+        source='slam';track('slam');strikePeople(me.x,floorY+1,me.z,7+f*13,19+f*14);damage(me.x,floorY+.2,me.z,r,2+f*5,7)
       }
-    }else{if(me.ground&&me.jumps===0)me.jumps=1;me.ground=false}
+    }else{if(me.ground&&me.jumps===0)me.jumps=me.style=1;me.ground=false;me.top=max(me.top??ny,ny)}
     me.y=ny
     const v=hypot(me.vx,me.vz)
     me.face=max(0,(me.face||0)-dt)
@@ -544,11 +846,11 @@ function boot(){
     else if(v>.6){const a=atan2(me.vx,me.vz);me.yaw+=atan2(sin(a-me.yaw),cos(a-me.yaw))*min(1,dt*12)}
     me.phase+=v*dt*1.75;me.amp=me.ground?min(1,v/8):.75
     me.air=(me.air||0)+dt
-    if(me.jumps===5&&!me.ground&&me.vy>0)fx.puff(me.x,me.y+.2,me.z,{n:2,r:.12,size:.5,speed:1.2,life:.28,color:0xff7a20,alpha:.55,hot:true})
+    if(me.style===5&&!me.ground&&me.vy>0)fx.puff(me.x,me.y+.2,me.z,{n:2,r:.12,size:.5,speed:1.2,life:.28,color:0xff7a20,alpha:.55,hot:true})
   }
   // Each jump of the five has a move of its own.
   function airPose(busy){
-    const t=min(1,me.air/.55),e=t*t*(3-2*t),n=me.jumps
+    const t=min(1,me.air/.55),e=t*t*(3-2*t),n=me.style
     me.amp=0
     if(n===1){me.legL=-.9*(1-t*.6);me.legR=.45;if(!busy)me.armL=-2.2}
     else if(n===2){me.tx=e*PI*2;me.legL=me.legR=-1.7*sin(t*PI)}                 // front flip
@@ -561,23 +863,23 @@ function boot(){
     }
   }
   function drawMe(){
-    const id=weapons[weapon].id,s=min(1,swing/min(.3,weapons[weapon].wait*.95)),blow=sin(s*PI)
+    const w=weapons[weapon],id=w.id,s=min(1,swing/min(.3,w.wait*.95)),blow=sin(s*PI)
+    const side=id==='bat'||id==='roll'||id==='paper',level=['shot','beam','cone'].includes(w.kind)||id==='review'
     me.armR=me.armL=me.legL=me.legR=me.swing=undefined;me.twist=0;me.tx=me.tz=0
-    if(id==='rocket'||id==='laser'||id==='swarm')me.armR=-1.5-blow*.3
+    if(level)me.armR=-1.5-blow*(w.kind==='beam'?0:.2)
     else if(id==='hammer'){me.armR=s<1?-2.9+2.4*s*s:-.45;me.armL=me.armR}
-    else if(id==='bat'){
+    else if(side){
       // A flat swing across the body, the hips leading; blows alternate sides.
-      if(swing<.34){
-        const k=min(1,swing/.17),t=(1-(1-k)**2)*2-1,way=me.left?-1:1
+      if(swing<(id==='paper'?.12:.34)){
+        const k=min(1,swing/(id==='paper'?.09:.17)),t=(1-(1-k)**2)*2-1,way=me.left?-1:1
         me.armR=me.armL=-1.5;me.swing=[(t*1.7+.15)*way,(t*1.7-.1)*way,0,0];me.twist=t*.75*way
       }else me.armR=-.85
     }
-    else if(id==='mega')me.armR=-1.55
-    else if(id==='book'||id==='hole'||id==='meteor')me.armR=s<1?-2.8+2.6*s:-.35
-    else if(s<1){if(me.left)me.armL=-1.6*blow;else me.armR=-1.6*blow}
-    if(!me.ground&&me.jumps)airPose(id==='bat'&&swing<.34)
+    else if(id==='end'||id==='lab')me.armR=swing<.7?-1.75:-.5
+    else me.armR=s<1?-2.8+2.6*s:-.35
+    if(!me.ground&&me.jumps)airPose(side&&swing<.34)
     crowd.pose(0,me,hand)
-    for(const k in held){held[k].visible=k===id&&!((k==='book'||k==='hole')&&cool>.25);held[k].matrix.copy(hand);held[k].matrixWorldNeedsUpdate=true}
+    for(const k in held){held[k].visible=k===id;held[k].matrix.copy(hand);held[k].matrixWorldNeedsUpdate=true}
   }
   function view(dt){
     const d=touch?6.4:5.4,h=1.65,side=.75
@@ -620,7 +922,7 @@ function boot(){
     if(talk.filter(b=>b.t>0).length>8)return
     const near=crowd.students.filter(s=>s.state==='walk'&&hypot(s.x-me.x,s.z-me.z)<26&&!talk.some(b=>b.s===s&&b.t>0)
       &&(s.x-me.x)*sin(yaw)+(s.z-me.z)*cos(yaw)>-3)
-    if(near.length)crowd.chat(near[floor(random()*near.length)],weapons[weapon].id,wrecked>0)
+    if(near.length)crowd.chat(near[floor(random()*near.length)],weapons[weapon].id,wrecked>0,role.id)
   }
   function speech(dt){
     const placed=[]
@@ -645,7 +947,9 @@ function boot(){
     const path=p=>{ctx.beginPath();p.forEach(([x,z])=>ctx.lineTo(x,z));ctx.closePath()}
     path(campus.border);ctx.fillStyle='#f3e7cf';ctx.fill()
     for(const s of campus.buildings){path(s.poly);const k=min(1,s.ruin/.7);ctx.fillStyle=k>=1?'#c9bda9':`rgb(${70+165*k},${84+20*k},${100-60*k})`;ctx.fill()}
-    ctx.fillStyle='#e8571a';for(const s of crowd.students)ctx.fillRect(s.x-1,s.z-1,2.4,2.4)
+    ctx.fillStyle='#e8571a';for(const s of crowd.students)if(!s.guard)ctx.fillRect(s.x-1,s.z-1,2.4,2.4)
+    for(const s of crowd.students)if(s.guard&&s.state!=='away'){ctx.fillStyle=floor(time*4)%2?'#d01818':'#1d4fd0';ctx.fillRect(s.x-3,s.z-3,6,6)}
+    ctx.fillStyle='#12a150';for(const it of items)if(it.o.visible){ctx.beginPath();ctx.arc(it.o.position.x,it.o.position.z,4,0,7);ctx.fill()}
     ctx.fillStyle='#2c6fb3';for(const c of traffic.list)if(c.state!=='gone')ctx.fillRect(c.x-2,c.z-2,4,4)
     ctx.setTransform(1,0,0,1,160,160);ctx.beginPath();ctx.moveTo(0,-13);ctx.lineTo(9,10);ctx.lineTo(0,5);ctx.lineTo(-9,10);ctx.closePath()
     ctx.fillStyle='#fff';ctx.strokeStyle='#241a18';ctx.lineWidth=4;ctx.stroke();ctx.fill()
@@ -654,12 +958,18 @@ function boot(){
   function hud(dt){
     if((hudTick-=dt)>0)return
     hudTick=.1
-    $('#score').textContent=score<1e4?score.toFixed(1)+'억 원':(score/1e4).toFixed(2)+'조 원'
+    $('#score').textContent=money(score)
+    const sec=max(0,Math.ceil(left));$('#clock').textContent=timed?floor(sec/60)+':'+String(sec%60).padStart(2,'0'):'자유';$('#clock').classList.toggle('late',timed&&left<30)
+    $('#now').textContent=gradeOf(wrecked)[1]
+    $('#combo').hidden=combo<5;$('#combo b').textContent=combo;$('#combo span').textContent='콤보 · 점수 ×'+mult()
+    $('#stars').textContent='★'.repeat(stars)+'☆'.repeat(5-stars)
+    if(mission){$('#mission b').textContent=mission.text;$('#mission small').textContent=`${min(progress,mission.n)} / ${mission.n}`;$('#mission i').style.width=min(100,progress/mission.n*100)+'%'}
+    ;[...$('#slots').children].forEach((b,i)=>{const w=weapons[i];if(w.wait>.4)b.lastChild.style.height=clamp(((ready[w.id]||0)-time)/w.wait,0,1)*100+'%'})
     $('#wrecked').textContent=wrecked+' / '+total
     $('#hits').textContent=hits+'번'
     $('#gauge i').style.width=power+'%'
     $('#special').classList.toggle('ready',power>=100)
-    $('#special span').textContent=power>=100?(touch?'코끼리 돌진':'Q · 코끼리 돌진'):'코끼리 '+floor(power)+'%'
+    $('#special span').textContent=power>=100?(touch?'':'Q · ')+role.special:role.special+' '+floor(power)+'%'
     let s=null,near=30
     for(const b of campus.buildings){
       const d=hypot(max(b.box.min.x-me.x,0,me.x-b.box.max.x),max(b.box.min.z-me.z,0,me.z-b.box.max.z))
@@ -692,14 +1002,27 @@ function boot(){
       q?.catch?.(e=>e.name==='NotSupportedError'?plain():deny())
     }catch{plain()}
   }
-  function play(){start.hidden=true;document.body.classList.add('playing');running=true;sound.wake();lock()}
-  function pause(){running=false;keys.clear();firing=false;start.hidden=false;document.body.classList.remove('playing');$('#go').textContent='계속하기';if(document.pointerLockElement)document.exitPointerLock()}
+  let picking=true
+  function sheet(pick){
+    picking=pick;start.hidden=false;$('#roles').hidden=$('#lead').hidden=!pick;$('#paused').hidden=pick
+    $('#go').textContent=pick?'부수러 가기':'계속하기';$('#reset').hidden=$('#swap').hidden=pick
+  }
+  function play(){start.hidden=$('#result').hidden=true;document.body.classList.add('playing');running=true;over=false;sound.wake();lock()}
+  function begin(){
+    if(begun)restore()
+    begun=true;mission=null;nextMission();play();toast(role.icon+' '+role.name,timed?'5분 안에 캠퍼스를 부수세요':'')
+  }
+  function pause(){if(over)return;running=false;keys.clear();firing=false;document.body.classList.remove('playing');sheet(false);if(document.pointerLockElement)document.exitPointerLock()}
   picker=on=>{
     if(!running&&on)return
     open=on;$('#pick').hidden=!on;firing=false
     if(on){if(document.pointerLockElement)document.exitPointerLock()}else if(running)lock()
   }
-  $('#go').onclick=play
+  $('#go').onclick=()=>picking?begin():play()
+  $('#again').onclick=begin
+  $('#swap').onclick=$('#other').onclick=()=>{$('#result').hidden=true;sheet(true)}
+  // After the bell the campus stays open without a clock.
+  $('#on').onclick=()=>{timed=false;play();toast('자유 시간','시간제한 없이 부수세요')}
   $('#pause').onclick=pause;$('#choose').onclick=()=>picker(!open)
   $('#pick').onclick=e=>{if(e.target===$('#pick'))picker(false)}
   document.addEventListener('pointerlockchange',()=>{
@@ -729,31 +1052,37 @@ function boot(){
   addEventListener('wheel',e=>{if(running&&!open)choose(weapon+(e.deltaY>0?1:-1))},{passive:true})
   addEventListener('keydown',e=>{
     if(e.code==='Tab'&&running){e.preventDefault();if(!e.repeat)picker(!open);return}
-    const n=/^Digit(\d)$/.exec(e.code)
-    if(n){choose((+n[1]+9)%10);if(open)picker(false);return}
-    if(!running)return
+    const n=+(/^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1]||0)
+    if(!running){if(n&&roles[n-1]&&picking&&!start.hidden)setRole(roles[n-1]);return}
+    if(n){if(n<=weapons.length)choose(n-1);if(open)picker(false);return}
     if(open){if(e.code==='Escape')picker(false);return}
     keys.add(e.code)
     if(e.code==='Space'){e.preventDefault();if(!e.repeat)jump()}
     if(e.code==='KeyF'){firing=true;attack()}
-    if(e.code==='KeyQ')callElephant()
+    if(e.code==='KeyQ')special()
     if(e.code==='KeyM')toast(sound.mute()?'소리 끔':'소리 켬')
     if(e.code==='KeyP')pause()
   })
   addEventListener('keyup',e=>{keys.delete(e.code);if(e.code==='KeyF')firing=false})
   addEventListener('blur',()=>{keys.clear();firing=false})
-  $('#reset').onclick=()=>{
+  $('#reset').onclick=begin
+  function restore(){
     for(const s of campus.structures)s.restore()
     for(const t of campus.trees)if(t.down){t.down=false;t.mesh.setMatrixAt(t.i,t.home);t.mesh.instanceMatrix.needsUpdate=true}
     falling.length=0;settling.clear();queue.length=0;fx.clear();crowd.reset();traffic.reset()
     for(const s of shots.splice(0))scene.remove(s.mesh)
-    for(const q of meteors.splice(0))scene.remove(q.mesh)
+    for(const q of falls.splice(0))if(q.mesh===pressMesh)pressMesh.visible=false;else scene.remove(q.mesh)
+    for(const o of pops)o.t=0;for(const b of talk)b.t=0
+    orbit=nova=null;pillar.visible=false;for(const s of campus.structures)s.doom=null
+    for(const k in ready)delete ready[k]
+    for(const it of items){it.o.visible=false;it.wait=rnd(1,6)}
+    left=LENGTH;timed=true;combo=best=caught=boost=stars=done=grace=0;lastTick=99
     for(const h of holes){h.pull=null;h.g.visible=false}
     beam.visible=false;slowmo=cool=0
     charge=null;elephant.visible=false
     score=hits=wrecked=wrecks=power=0
     Object.assign(me,{x:21,z:-7,vx:0,vy:0,vz:0});me.y=campus.floorAt(me.x,me.z,60)
-    yaw=.05;pitch=-.06;light.refresh();play()
+    yaw=.05;pitch=-.06;light.refresh()
   }
   // Touch: left half moves, right half looks.
   if(touch){
@@ -776,28 +1105,31 @@ function boot(){
     $('#hit').onpointerdown=()=>{firing=true;attack()};$('#hit').onpointerup=$('#hit').onpointercancel=$('#hit').onpointerleave=()=>firing=false
     $('#jump').onpointerdown=jump
   }
-  $('#special').onclick=callElephant
+  $('#special').onclick=special
 
   // --- quality ---
   // Automatic mode steps down while the frame rate stays under 50.
-  let quality=0,level=0,bloom=true,sight=1
-  const top=ratio
+  let quality=0,level=0,sight=1
   function setLevel(n){
-    level=n;ratio=max(.6,top*[1,.85,.72,.6][n]);bloom=n<2;sight=[1,.85,.7,.55][n];fx.limit.pieces=[190000,130000,80000,45000][n]
+    level=n;scaling=[1,.85,.72,.6][n];sight=[1,.85,.7,.55][n];fx.limit.pieces=[150000,100000,65000,40000][n]
     dirty=true
   }
-  const names=['자동','높음','낮음']
-  $('#quality').onclick=()=>{quality=(quality+1)%3;frames=0;setLevel(quality===2?2:0);$('#quality').textContent='화질: '+names[quality]}
+  const names=['자동','높음 (빛 번짐)','낮음']
+  $('#quality').onclick=()=>{
+    quality=(quality+1)%3;frames=0;setLevel(quality===2?2:0);$('#quality').textContent='화질: '+names[quality]
+    if(quality===1&&!composer)makeComposer()
+  }
   $('#quality').hidden=false
 
   // --- loop ---
-  let prev=performance.now(),thinned=0,frames=0,fps=60
+  let lift=0,prev=performance.now(),thinned=0,frames=0,fps=60
   function step(dt){
+    spent=0
     time+=dt;cool-=dt;swing+=dt
     if(firing&&cool<=0){me.left=!me.left;attack()}
-    move(dt);flyShots(dt);wonders(dt);stampede(dt);settle(dt);crumble();timber(dt)
+    move(dt);flyShots(dt);wonders(dt);stampede(dt);settle(dt);crumble();timber(dt);rules(dt)
     traffic.update(dt,me,crowd.students,(s,x,z)=>crowd.knock(s,x,z,9))
-    crowd.company(dt,me.x,me.z,sin(yaw),cos(yaw),touch?26:60);crowd.update(dt,me.x,me.z,sin(yaw),cos(yaw));fx.update(dt,renderer.domElement.height*.8)
+    crowd.company(dt,me.x,me.z,sin(yaw),cos(yaw),touch?18:38);crowd.update(dt,me.x,me.z,sin(yaw),cos(yaw),me.y,camera);fx.update(dt,renderer.domElement.height*.8)
   }
   function frame(now){
     requestAnimationFrame(frame)
@@ -805,29 +1137,46 @@ function boot(){
     slowmo=max(0,slowmo-real)
     if(running&&!open)edgeTurn(dt)
     if(running&&!open)step(dt*(slowmo>0?.32:1))
-    drawMe();view(dt);if(running&&!open)chatter(dt);speech(running?dt:0);hud(dt)
+    drawMe();view(dt);if(running&&!open)chatter(dt);speech(running?dt:0);drawPops(running?dt:0);hud(dt)
+    // The higher the player, the farther the view reaches through the haze.
+    const high=clamp((camera.position.y-groundAt(me.x,me.z)-12)/70,0,1);lift+=(high-lift)*min(1,real*3)
+    light.reach(lift);camera.far=480+lift*480;camera.updateProjectionMatrix()
     light.update(camera.position,now)
     if(dirty)resize()
-    if(now-thinned>150){thinned=now;campus.thin(camera.position,85,sight)}
-    composer&&bloom?composer.render():renderer.render(scene,camera)
+    if(now-thinned>150){thinned=now;campus.thin(camera.position,60,sight*(1+lift*.95))}
+    composer&&quality===1?composer.render():renderer.render(scene,camera)
     // Trade resolution for speed when the frame rate stays low.
     fps+=(1/max(.001,real)-fps)*.05
-    if(quality===0&&running&&++frames>100&&fps<50&&level<3){frames=0;setLevel(level+1)}
+    if(quality===0&&running&&++frames>70&&fps<50&&level<3){frames=0;setLevel(level+1)}
   }
+  const wears=['jacket','nobag','coat','tired','messy','tie','glasses']
+  onRole=()=>{for(const k of wears)me[k]=!!role.wear[k];crowd.dress(0,role.look)}
+  onRole();records()
   crowd.update(0,0,0);traffic.update(0,me,[],()=>{})
   // Draw everything once now, so that no shader has to be built in the middle of a fight.
   {
-    const shy=[];scene.traverse(o=>{if(!o.visible){shy.push(o);o.visible=true}})
+    const shy=[],spares=[meteorMesh(1),stampMesh()];scene.traverse(o=>{if(!o.visible){shy.push(o);o.visible=true}})
     const spare=new T.Mesh(missileShape,meteorMat);scene.add(spare)
     fx.debris([{pos:new Float32Array(9).fill(-90),col:new Uint8Array(12),center:[0,-90,0],size:1,delay:0}],[0,-90,0],0)
     drawMe();view(0);light.update(camera.position,1e6)
-    composer?.render();renderer.render(scene,camera)
-    scene.remove(spare);for(const o of shy)o.visible=false
+    renderer.render(scene,camera)
+    scene.remove(spare,...spares);for(const o of shy)o.visible=false
+    // Portraits for the role cards, taken on campus.
+    const was=role,fov=camera.fov
+    crowd.alone(true)
+    camera.fov=26;camera.updateProjectionMatrix()
+    roles.forEach((r,i)=>{
+      setRole(r);choose([0,1,1][i]);me.yaw=PI+.35;drawMe();crowd.update(0,me.x,me.z)
+      camera.position.set(me.x+.1,me.y+1.35,me.z-4.6);camera.lookAt(me.x,me.y+1.12,me.z);campus.thin(camera.position)
+      renderer.render(scene,camera)
+      const c=$('#roles').children[i].firstChild,h=canvas.height*.92,w=min(canvas.width,h*260/220)
+      c.getContext('2d').drawImage(canvas,(canvas.width-w)/2,(canvas.height-h)/2,w,h,0,0,260,220)
+    })
+    camera.fov=fov;camera.updateProjectionMatrix();me.yaw=0;crowd.alone(false);setRole(was)
   }
   requestAnimationFrame(frame)
-  $('#go').disabled=false;$('#go').textContent='부수러 가기'
-  $('#reset').hidden=false
-  window.smash={me,campus,crowd,traffic,damage,explode,settle,step,attack,choose,jump,callElephant,weapons,renderer,
-    set(o){if('yaw' in o)yaw=o.yaw;if('pitch' in o)pitch=o.pitch;if('power' in o)power=o.power},
-    get stats(){return {yaw,pitch,locked,refused,firing,score,hits,wrecked,wrecks,power,fps,ratio,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles}}}
+  $('#go').disabled=false;sheet(true)
+  window.smash={scene,camera,fx,light,me,campus,crowd,traffic,damage,explode,settle,step,attack,choose,jump,special,roles,setRole,items,finish,begin,restore,renderer,get weapons(){return weapons},
+    set(o){if('yaw' in o)yaw=o.yaw;if('pitch' in o)pitch=o.pitch;if('power' in o)power=o.power;if('left' in o)left=o.left},
+    get stats(){return {role:role.id,left,combo,best,stars,caught,mission:mission?.text,progress,done,queue:queue.length,yaw,pitch,locked,refused,firing,score,hits,wrecked,wrecks,power,fps,level,shown:crowd.shown,ratio:renderer.getPixelRatio(),calls:renderer.info.render.calls,triangles:renderer.info.render.triangles}}}
 }

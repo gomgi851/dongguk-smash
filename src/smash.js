@@ -122,18 +122,22 @@ export class Structure{
     this.geometry=geo
     // Seen from afar, fittings smaller than a hand's breadth are left out. Both versions share
     // the same vertices, so damage shows in either.
-    const big=[]
+    const big=[],huge=[]
     for(let t=0;t<n;t++){
       const q=t*9,ax=pos[q+3]-pos[q],ay=pos[q+4]-pos[q+1],az=pos[q+5]-pos[q+2],bx=pos[q+6]-pos[q],by=pos[q+7]-pos[q+1],bz=pos[q+8]-pos[q+2]
       if(hypot(ay*bz-az*by,az*bx-ax*bz,ax*by-ay*bx)>.12)big.push(t*3,t*3+1,t*3+2)
+      if(hypot(ay*bz-az*by,az*bx-ax*bz,ax*by-ay*bx)>.7)huge.push(t*3,t*3+1,t*3+2)
     }
-    this.far=geo
-    if(big.length>n*3*.15&&big.length<n*3*.85){
-      const far=this.far=new T.BufferGeometry()
+    this.far=this.distant=geo
+    const light=list=>{
+      const far=new T.BufferGeometry()
       far.setAttribute('position',this.attr);far.setAttribute('color',geo.attributes.color)
-      far.setIndex(new T.BufferAttribute(new Uint32Array(big),1))
+      far.setIndex(new T.BufferAttribute(new Uint32Array(list),1))
       far.boundingBox=geo.boundingBox;far.boundingSphere=geo.boundingSphere
+      return far
     }
+    if(big.length>n*3*.15&&big.length<n*3*.85)this.far=this.distant=light(big)
+    if(huge.length>n*3*.1&&huge.length<n*3*.7)this.distant=light(huge)
   }
   // Marks what is standing: shell cells, plus the mass between the ground and the roof.
   fill(){
