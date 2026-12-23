@@ -6,9 +6,6 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js'
 import {world as makeWorld,lighting,bounds,groundAt,buddha} from './world.js'
 import {effects,sounds,block,join,paint} from './fx.js'
 import {people} from './people.js'
-import {LineSegments2} from 'three/addons/lines/LineSegments2.js'
-import {LineSegmentsGeometry} from 'three/addons/lines/LineSegmentsGeometry.js'
-import {LineMaterial} from 'three/addons/lines/LineMaterial.js'
 import overview from './overview.jpg'
 import {makeTour} from './tour.js'
 import {roles,missions,gradeOf,TERMS,termName} from './roles.js'
@@ -707,24 +704,42 @@ function boot(){
   let left=LENGTH,timed=true,over=false,combo=0,comboTime=0,best=0,boost=0,source='',begun=false
   let mission=null,progress=0,done=0
   let term=1,renew=0;const works=[]
-  // The last few buildings are outlined, also through whatever stands in front of them.
-  const LAST=3,rims=new Map(),rimMat=new LineMaterial({color:0xff3d14,linewidth:4,transparent:true,depthTest:false,depthWrite:false,fog:false})
+  const CEILING=300 // metres a player can jump
+  // The last few buildings are marked for the ground and the air alike: a pillar of light taller
+  // than anyone can jump, a glowing roof, and rings that spread from it. Pink, as nothing else is.
+  const LAST=3,marks=new Map(),PINK=0xff2f9e,beat={value:0}
+  const shaft=new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,uniforms:{beat,tint:{value:new T.Color(PINK)}},
+    vertexShader:'varying vec3 n,w;varying float h;void main(){n=normal;h=uv.y;vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}',
+    fragmentShader:`uniform float beat;uniform vec3 tint;varying vec3 n,w;varying float h;void main(){float f=abs(dot(normalize(n.xz),normalize(cameraPosition.xz-w.xz)));
+float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(mix(tint,vec3(1.),pow(f,10.)*.75),a);
+#include <colorspace_fragment>
+}`})
+  const mat=()=>new T.MeshBasicMaterial({color:PINK,transparent:true,depthTest:false,depthWrite:false,side:T.DoubleSide,fog:false})
+  const roofMat=mat(),ringShape=new T.RingGeometry(.93,1,56).rotateX(PI/2),HIGH=CEILING+120
   let few=false
-  function rim(s){
-    const p=[],lo=min(...s.poly.map(([x,z])=>groundAt(x,z)))+.3,hi=s.box.max.y+.4
-    s.poly.forEach(([x,z],i)=>{const [a,b]=s.poly[(i+1)%s.poly.length];p.push(x,lo,z,a,lo,b,x,hi,z,a,hi,b,x,lo,z,x,hi,z)})
-    const o=new LineSegments2(new LineSegmentsGeometry().setPositions(p),rimMat);o.frustumCulled=false;o.renderOrder=5;scene.add(o)
-    return o
+  function mark(s){
+    const g=new T.Group(),c=s.box.getCenter(new T.Vector3()),wide=hypot(s.box.max.x-s.box.min.x,s.box.max.z-s.box.min.z)/2
+    const roof=new T.Mesh(new T.ShapeGeometry(new T.Shape(s.poly.map(p=>new T.Vector2(...p)))).rotateX(PI/2),roofMat);roof.position.y=s.box.max.y+.6
+    const tower=new T.Mesh(new T.CylinderGeometry(4.5,4.5,HIGH,28,1,true).translate(0,HIGH/2,0),shaft);tower.position.set(c.x,s.box.min.y,c.z)
+    const rings=[0,.5].map(off=>{const m=new T.Mesh(ringShape,mat());m.position.set(c.x,s.box.max.y+.8,c.z);m.userData={off,wide};return m})
+    g.add(roof,tower,...rings);Object.assign(g.userData,{rings,roof});g.traverse(o=>{o.frustumCulled=false;o.renderOrder=5});scene.add(g)
+    return g
   }
-  function outline(){
+  {const s=campus.buildings[0],g=mark(s);g.visible=false;marks.set(s,g)} // so that its shaders are ready
+  function beacons(){
     const on=renew<=0&&total-razed<=LAST&&razed<total
-    if(on&&!few)toast(`남은 건물 ${total-razed}개`,'테두리가 있는 곳이에요')
+    if(on&&!few)toast(`남은 건물 ${total-razed}개`,'분홍 빛기둥을 찾으세요')
     few=on
-    if(on)rimMat.opacity=.7+.3*sin(time*5)
-    if(on||rims.size)for(const s of campus.buildings){
+    beat.value=time%1e3;roofMat.opacity=.42+.2*sin(time*5)
+    if(on||marks.size)for(const s of campus.buildings){
       const show=on&&!s.fallen
-      if(show&&!rims.has(s))rims.set(s,rim(s))
-      if(rims.has(s))rims.get(s).visible=show
+      if(show&&!marks.has(s))marks.set(s,mark(s))
+      const g=marks.get(s);if(!g)continue
+      g.visible=show
+      if(!show)continue
+      // From below, the roof and the rings would only smear pink over the sky.
+      const above=camera.position.y>s.box.max.y+2;g.userData.roof.visible=above
+      for(const m of g.userData.rings){m.visible=above;const k=(time*.6+m.userData.off)%1;m.scale.setScalar(m.userData.wide*(.3+1.2*k));m.material.opacity=.9*(1-k)}
     }
   }
   const standing=s=>s.state!=='fly'
@@ -848,7 +863,6 @@ function boot(){
   function records(){for(const r of roles){const b=store[r.id],e=$('#best-'+r.id);if(e)e.textContent=b?`최고 ${gradeOf(b.n)[1]} · ${b.n}동`:'기록 없음'}}
 
   // --- movement ---
-  const CEILING=300
   function jump(){
     // Any number of jumps, up to a ceiling from which the whole campus can be seen.
     const count=++me.jumps,n=count<6?count:2+(count-2)%4,room=max(0,CEILING-me.y)
@@ -1008,7 +1022,7 @@ function boot(){
     ctx.translate(160,160);ctx.scale(S*2,S*2);ctx.rotate(yaw+PI);ctx.translate(-me.x,-me.z)
     const path=p=>{ctx.beginPath();p.forEach(([x,z])=>ctx.lineTo(x,z));ctx.closePath()}
     path(campus.border);ctx.fillStyle='#f3e7cf';ctx.fill()
-    for(const s of campus.buildings){path(s.poly);const k=min(1,s.ruin/.7);ctx.fillStyle=k>=1?'#c9bda9':`rgb(${70+165*k},${84+20*k},${100-60*k})`;ctx.fill();if(few&&!s.fallen){ctx.strokeStyle='#ff3d14';ctx.lineWidth=7;ctx.stroke()}}
+    for(const s of campus.buildings){path(s.poly);const k=min(1,s.ruin/.7);ctx.fillStyle=k>=1?'#c9bda9':`rgb(${70+165*k},${84+20*k},${100-60*k})`;ctx.fill();if(few&&!s.fallen){ctx.strokeStyle='#ff2f9e';ctx.lineWidth=9;ctx.stroke()}}
     ctx.fillStyle='#e8571a';for(const s of crowd.students)ctx.fillRect(s.x-1,s.z-1,2.4,2.4)
     ctx.fillStyle='#12a150';for(const it of items)if(it.o.visible){ctx.beginPath();ctx.arc(it.o.position.x,it.o.position.z,4,0,7);ctx.fill()}
     ctx.fillStyle='#2c6fb3';for(const c of traffic.list)if(c.state!=='gone')ctx.fillRect(c.x-2,c.z-2,4,4)
@@ -1197,7 +1211,7 @@ function boot(){
     spent=0
     time+=dt;cool-=dt;swing+=dt
     if(firing&&cool<=0){me.left=!me.left;attack()}
-    move(dt);flyShots(dt);wonders(dt);stampede(dt);settle(dt);crumble();timber(dt);rules(dt);outline()
+    move(dt);flyShots(dt);wonders(dt);stampede(dt);settle(dt);crumble();timber(dt);rules(dt);beacons()
     traffic.update(dt,me,crowd.students,(s,x,z)=>crowd.knock(s,x,z,9))
     crowd.company(dt,me.x,me.z,sin(yaw),cos(yaw),touch?18:38);crowd.update(dt,me.x,me.z,sin(yaw),cos(yaw),camera);fx.update(dt,renderer.domElement.height*.8,camera)
   }
@@ -1215,7 +1229,7 @@ function boot(){
     drawMe();view(dt);if(running&&!open)chatter(dt);speech(running?dt:0);drawPops(running?dt:0);hud(dt)
     // The higher the player, the farther the view reaches through the haze.
     const up=camera.position.y-groundAt(me.x,me.z),high=clamp((up-12)/70,0,1)+clamp((up-90)/160,0,.6);lift+=(high-lift)*min(1,real*3)
-    light.reach(lift);camera.far=480+lift*480;camera.updateProjectionMatrix()
+    light.reach(lift);camera.far=(few?800:480)+lift*480;camera.updateProjectionMatrix()
     light.update(camera.position,now);campus.shine(light.night,now,canvas.height)
     if(dirty)resize()
     if(now-thinned>150){thinned=now;campus.thin(camera.position,60,sight*(1+lift*.95))}
