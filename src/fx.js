@@ -30,54 +30,72 @@ vec3 at=mid+vel*f-vec3(0.,${G/2}*f*f,0.);
 if(span.x<now)r*=smoothstep(1.,4.5,distance(cameraPosition,at));
 vec3 transformed=at+r;`)
   }
-  const flying=[],limit={pieces:150000};let live=0
-  const MAX=26000 // triangles in a single burst
+  // Pieces are gathered for a moment and then written into one of several small sets of
+  // buffers, which are used again once their pieces are gone. Changing part of a large
+  // buffer that is being drawn would make the graphics card wait.
+  const limit={pieces:120000,ease:1},flying=[],idle=[[],[],[]],SIZES=[1500,4500,10000];let live=0,quota=9000,wait=[],held=0,since=0
+  function chunk(k){
+    if(idle[k].length)return idle[k].pop()
+    const n=SIZES[k]*3,g=new T.BufferGeometry(),a={}
+    for(const [name,A,w,norm] of [['position',Float32Array,3],['color',Uint8Array,4,true],['mid',Float32Array,3],['vel',Float32Array,3],['spin',Float32Array,3],['span',Float32Array,2]]){
+      const b=new T.BufferAttribute(new A(n*w),w,norm);g.setAttribute(name,b);a[name]=b.array
+    }
+    const mesh=new T.Mesh(g,mat);mesh.frustumCulled=false;mesh.matrixAutoUpdate=false
+    return {k,mesh,a,n:0,end:0}
+  }
+  const drop=()=>{const f=flying.shift();live-=f.n;scene.remove(f.mesh);idle[f.k].push(f)}
   function debris(chunks,from,push){
     let tris=0
     for(const {pos} of chunks)if(pos)tris+=pos.length/9
     if(!tris)return
-    const keep=min(1,MAX/tris,live>limit.pieces*.55?.5:1),list=chunks.filter(c=>c.pos&&(keep===1||random()<keep))
-    let n=0;for(const c of list)n+=c.pos.length/3
-    if(!n)return
-    const P=new Float32Array(n*3),C=new Uint8Array(n*4),M=new Float32Array(n*3),V=new Float32Array(n*3),S=new Float32Array(n*3),Q=new Float32Array(n*2)
+    // Fewer pieces the more are already flying, so that none has to vanish in mid-air.
+    const keep=min(1,quota*max(.08,1-live/limit.pieces)/tris)
+    for(const c of chunks){
+      if(!c.pos||(keep<1&&random()>keep))continue
+      const n=c.pos.length/9
+      if(held+n>SIZES[2])flush()
+      if(n>SIZES[2])continue
+      if(!held)since=clock.value
+      wait.push([c,from,push,clock.value]);held+=n;quota=max(400,quota-n)
+    }
+  }
+  function flush(){
+    if(!held)return
+    const f=chunk(held<=SIZES[0]?0:held<=SIZES[1]?1:2),{position:P,color:C,mid:M,vel:V,spin:S,span:Q}=f.a
     let v=0,end=0
-    for(const {pos,col,center,size,delay} of list){
+    for(const [{pos,col,center,size,delay},from,push,now] of wait){
       P.set(pos,v*3);C.set(col,v*4)
       // Each cell breaks into eight lumps.
       const lumps=[]
       for(let o=0;o<8;o++){
-        const m=[center[0]+(o&1?1:-1)*size/4,center[1]+(o&2?1:-1)*size/4,center[2]+(o&4?1:-1)*size/4]
-        const dx=m[0]-from[0],dy=m[1]-from[1],dz=m[2]-from[2],d=hypot(dx,dy,dz)+1.5
-        const k=push*rnd(.5,1.25)/d*3
-        const u=[dx*k*.6+rnd(-1,1),max(-1,dy*k*.4)+rnd(0,.35)*Math.abs(push),dz*k*.6+rnd(-1,1)]
-        const y=groundAt(m[0]+u[0],m[2]+u[2])+rnd(.1,.7)
-        const land=(u[1]+sqrt(max(0,u[1]*u[1]+2*G*max(0,m[1]-y))))/G
-        const at=clock.value+delay+random()*.12
+        const m0=center[0]+(o&1?1:-1)*size/4,m1=center[1]+(o&2?1:-1)*size/4,m2=center[2]+(o&4?1:-1)*size/4
+        const dx=m0-from[0],dy=m1-from[1],dz=m2-from[2],k=push*rnd(.5,1.25)/(hypot(dx,dy,dz)+1.5)*3
+        const u0=dx*k*.6+rnd(-1,1),u1=max(-1,dy*k*.4)+rnd(0,.35)*Math.abs(push),u2=dz*k*.6+rnd(-1,1)
+        const y=groundAt(m0+u0,m2+u2)+rnd(.1,.7),land=(u1+sqrt(max(0,u1*u1+2*G*max(0,m1-y))))/G,at=now+delay+random()*.12
         end=max(end,at+LIFE)
-        lumps.push([m,u,[rnd(-3,3),rnd(-3,3),rnd(-3,3)],[at,land]])
+        lumps.push([m0,m1,m2,u0,u1,u2,rnd(-3,3),rnd(-3,3),rnd(-3,3),at,land])
       }
       for(let i=0;i<pos.length;i+=9){
-        const o=((pos[i]+pos[i+3]+pos[i+6])/3>center[0]?1:0)|((pos[i+1]+pos[i+4]+pos[i+7])/3>center[1]?2:0)|((pos[i+2]+pos[i+5]+pos[i+8])/3>center[2]?4:0)
-        const [m,u,s,q]=lumps[o]
+        const l=lumps[((pos[i]+pos[i+3]+pos[i+6])/3>center[0]?1:0)|((pos[i+1]+pos[i+4]+pos[i+7])/3>center[1]?2:0)|((pos[i+2]+pos[i+5]+pos[i+8])/3>center[2]?4:0)]
         for(let j=0;j<3;j++,v++){
           const w=v*3
-          M[w]=m[0];M[w+1]=m[1];M[w+2]=m[2];V[w]=u[0];V[w+1]=u[1];V[w+2]=u[2];S[w]=s[0];S[w+1]=s[1];S[w+2]=s[2];Q[v*2]=q[0];Q[v*2+1]=q[1]
+          M[w]=l[0];M[w+1]=l[1];M[w+2]=l[2];V[w]=l[3];V[w+1]=l[4];V[w+2]=l[5];S[w]=l[6];S[w+1]=l[7];S[w+2]=l[8];Q[v*2]=l[9];Q[v*2+1]=l[10]
         }
       }
     }
-    const g=new T.BufferGeometry()
-    g.setAttribute('position',new T.BufferAttribute(P,3))
-    g.setAttribute('color',new T.BufferAttribute(C,4,true))
-    g.setAttribute('mid',new T.BufferAttribute(M,3));g.setAttribute('vel',new T.BufferAttribute(V,3))
-    g.setAttribute('spin',new T.BufferAttribute(S,3));g.setAttribute('span',new T.BufferAttribute(Q,2))
-    const mesh=new T.Mesh(g,mat);mesh.frustumCulled=false
-    scene.add(mesh);flying.push({mesh,end,n:n/3});live+=n/3
-    while(flying.length>1&&(flying.length>100||live>limit.pieces))drop(flying.shift())
+    for(const b of Object.values(f.mesh.geometry.attributes))b.needsUpdate=true
+    f.mesh.geometry.setDrawRange(0,v);f.n=held;f.end=end
+    scene.add(f.mesh);flying.push(f);live+=held;wait=[];held=0
+    while(flying.length>1&&(flying.length>140||live>limit.pieces*1.1))drop()
   }
-  const drop=f=>{live-=f.n;scene.remove(f.mesh);f.mesh.geometry.dispose()}
+
+  // Marks one instance as changed, so that the rest is not sent again.
+  function touch(mesh,i){
+    for(const b of [mesh.instanceMatrix,mesh.instanceColor])if(b){b.addUpdateRange(i*b.itemSize,b.itemSize);b.needsUpdate=true}
+  }
 
   // Dust, and a second glowing pool for fire and sparks.
-  const view={value:600}
+  const view={value:600},look=new T.Vector3(0,0,-1)
   function pool(N,hot){
     const dp=new Float32Array(N*3),dc=new Float32Array(N*4),ds=new Float32Array(N),bits=Array.from({length:N},()=>({t:1,life:1}))
     const g=new T.BufferGeometry()
@@ -88,10 +106,12 @@ vec3 transformed=at+r;`)
 #include <colorspace_fragment>
 }`}))
     points.frustumCulled=false;points.renderOrder=hot?6:5;scene.add(points)
-    let next=0
+    let next=0,load=0
     return {
-      add(o){Object.assign(bits[next],o);next=(next+1)%N},
-      update(dt){
+      // Overlapping clouds are costly: once they cover the screen several times, fewer are added.
+      add(o){const most=4*limit.ease*view.value**2;if(load>most&&random()>most/load)return;Object.assign(bits[next],o);next=(next+1)%N},
+      update(dt,eye){
+        load=0
         for(let i=0;i<N;i++){
           const b=bits[i]
           if(b.t>=b.life){ds[i]=0;continue}
@@ -103,6 +123,7 @@ vec3 transformed=at+r;`)
           dp[i*3]=b.x;dp[i*3+1]=b.y;dp[i*3+2]=b.z
           dc[i*4]=b.r;dc[i*4+1]=b.g;dc[i*4+2]=b.b;dc[i*4+3]=b.a*(1-k)*min(1,k*(hot?30:8))
           ds[i]=b.size*(hot?1-.6*k:.6+1.5*k)
+          if(eye){const d=(b.x-eye.x)*look.x+(b.y-eye.y)*look.y+(b.z-eye.z)*look.z;if(d>0)load+=.6*min(200,ds[i]*view.value/max(1,d))**2}
         }
         for(const a of ['position','tint','size'])g.attributes[a].needsUpdate=true
       },
@@ -175,9 +196,8 @@ vec3 transformed=at+r;`)
     rubble.setMatrixAt(ri,m4)
     tint.setRGB(.42,.38,.34)
     if(c)tint.lerp(new T.Color(c[0]/255,c[1]/255,c[2]/255),.55)
-    rubble.setColorAt(ri,tint)
+    rubble.setColorAt(ri,tint);touch(rubble,ri)
     ri=(ri+1)%R;rubble.count=max(rubble.count,ri||R)
-    rubble.instanceMatrix.needsUpdate=true;rubble.instanceColor.needsUpdate=true
   }
   // Classrooms that come into view when the wall in front of them is gone.
   const E=5200,room=join([
@@ -194,8 +214,7 @@ vec3 transformed=at+r;`)
     m4.makeRotationY(floor(random()*4)*PI/2).setPosition(x,y,z)
     rooms.setMatrixAt(i,m4)
     rooms.setColorAt(i,tint.setHSL(random(),.12,rnd(.72,.95)))
-    slot.set(key,i);owner[i]=key
-    rooms.instanceMatrix.needsUpdate=true;rooms.instanceColor.needsUpdate=true
+    slot.set(key,i);owner[i]=key;touch(rooms,i)
   }
   function shut(key){
     const i=slot.get(key)
@@ -203,15 +222,17 @@ vec3 transformed=at+r;`)
     const l=--rooms.count
     if(i!==l){
       rooms.getMatrixAt(l,m4);rooms.setMatrixAt(i,m4);rooms.getColorAt(l,tint);rooms.setColorAt(i,tint)
-      owner[i]=owner[l];slot.set(owner[i],i)
+      owner[i]=owner[l];slot.set(owner[i],i);touch(rooms,i)
     }
-    slot.delete(key);rooms.instanceMatrix.needsUpdate=true;rooms.instanceColor.needsUpdate=true
+    slot.delete(key)
   }
-  function update(dt,height){
-    clock.value+=dt;view.value=height
-    while(flying.length&&flying[0].end<clock.value)drop(flying.shift())
+  function update(dt,height,camera){
+    clock.value+=dt;view.value=height;quota=limit.pieces*.075*limit.ease
+    camera?.getWorldDirection(look)
+    if(held>SIZES[0]||clock.value-since>.05)flush()
+    while(flying.length&&flying[0].end<clock.value)drop()
     for(let i=pending.length-1;i>=0;i--)if(pending[i][0]<clock.value){settle(pending[i]);pending[i]=pending.at(-1);pending.pop()}
-    dust.update(dt);fire.update(dt)
+    dust.update(dt,camera?.position);fire.update(dt,camera?.position)
     for(const w of waves){
       if(!w.a.visible)continue
       w.t+=dt
@@ -223,7 +244,8 @@ vec3 transformed=at+r;`)
     for(const l of flashes)l.intensity*=max(0,1-dt*8)
   }
   function clear(){
-    flying.splice(0).forEach(drop);pending.length=0
+    while(flying.length)drop()
+    wait=[];held=0;pending.length=0
     rubble.count=ri=0;rooms.count=0;slot.clear();owner.length=0
     dust.clear();fire.clear();scorch.count=si=0
     for(const w of waves)w.a.visible=w.b.visible=false

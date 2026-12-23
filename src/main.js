@@ -6,6 +6,7 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js'
 import {world as makeWorld,lighting,bounds,groundAt,buddha} from './world.js'
 import {effects,sounds,block,join,paint} from './fx.js'
 import {people} from './people.js'
+import {makeTour} from './tour.js'
 import {roles,missions,gradeOf,TERMS,termName} from './roles.js'
 import {cars as makeCars} from './cars.js'
 const {sin,cos,PI,min,max,hypot,atan2,random,floor,abs}=Math
@@ -65,6 +66,13 @@ roles.forEach((r,i)=>{
   b.innerHTML=`<canvas width="260" height="220" aria-hidden="true"></canvas><b>${r.icon} ${r.name}</b><small>${r.text}</small><span class="arms">${r.weapons.map(w=>`<i title="${w.name}">${w.icon}</i>`).join('')}</span><em id="best-${r.id}"></em>`
   b.onclick=()=>setRole(r);$('#roles').append(b)
 })
+// Beside the roles: a look at the whole campus, as in the diorama this game grew from.
+let tourOpen=()=>{}
+{
+  const b=document.createElement('button');b.type='button';b.className='role look'
+  b.innerHTML='<canvas width="260" height="220" aria-hidden="true"></canvas><b>🗺️ 캠퍼스 둘러보기</b><small>부수기 전의 동국대 캠퍼스를 하늘에서 3D 디오라마로 구경합니다.</small><em>돌리기 · 확대 · 낮과 밤</em>'
+  b.onclick=()=>tourOpen();$('#roles').append(b)
+}
 setRole(role)
 
 // Let the title paint before the campus is generated on the main thread.
@@ -210,7 +218,7 @@ function boot(){
   let turn1=0,cost=.03 // milliseconds one cell takes on this machine
   function crumble(){
     if(!queue.length)return
-    const full=floor(clamp((queue.length>3?6:4)/cost,24,260)),from=performance.now();let budget=full
+    const full=floor(clamp((queue.length>3?5:4)/cost,24,260)),from=performance.now();let budget=full
     while(queue.length&&budget>0){
       // Each waiting building gets a share, so that they come down together.
       turn1=(turn1+1)%queue.length
@@ -1032,6 +1040,10 @@ function boot(){
     open=on;$('#pick').hidden=!on;firing=false
     if(on){if(document.pointerLockElement)document.exitPointerLock()}else if(running)lock()
   }
+  const tour=makeTour({scene,renderer,canvas,campus,light,resize})
+  tourOpen=()=>{if(begun)restore();begun=false;start.hidden=true;$('#tour').hidden=false;tour.enter()}
+  const leave=()=>{tour.leave();$('#tour').hidden=true;sheet(true)}
+  $('#leave').onclick=leave
   $('#go').onclick=()=>picking?begin():play()
   $('#again').onclick=begin
   $('#swap').onclick=$('#other').onclick=()=>{$('#result').hidden=true;sheet(true)}
@@ -1067,7 +1079,8 @@ function boot(){
   addEventListener('keydown',e=>{
     if(e.code==='Tab'&&running){e.preventDefault();if(!e.repeat)picker(!open);return}
     const n=+(/^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1]||0)
-    if(!running){if(n&&roles[n-1]&&picking&&!start.hidden)setRole(roles[n-1]);return}
+    if(tour.on){if(e.code==='Escape')leave();return}
+    if(!running){if(n===roles.length+1&&picking&&!start.hidden)tourOpen();if(n&&roles[n-1]&&picking&&!start.hidden)setRole(roles[n-1]);return}
     if(n){if(n<=weapons.length)choose(n-1);if(open)picker(false);return}
     if(open){if(e.code==='Escape')picker(false);return}
     keys.add(e.code)
@@ -1126,7 +1139,7 @@ function boot(){
   // Automatic mode steps down while the frame rate stays under 50.
   let quality=0,level=0,sight=1
   function setLevel(n){
-    level=n;scaling=[1,.85,.72,.6][n];sight=[1,.85,.7,.55][n];fx.limit.pieces=[150000,100000,65000,40000][n]
+    level=n;scaling=[1,.85,.72,.6][n];sight=[1,.85,.7,.55][n];fx.limit.pieces=[120000,90000,60000,40000][n]
     dirty=true
   }
   const names=['자동','높음 (빛 번짐)','낮음']
@@ -1137,26 +1150,29 @@ function boot(){
   $('#quality').hidden=false
 
   // --- loop ---
-  let lift=0,prev=performance.now(),thinned=0,frames=0,fps=60
+  let lift=0,prev=performance.now(),thinned=0,frames=0,fps=60,lag=.01
   function step(dt){
     spent=0
     time+=dt;cool-=dt;swing+=dt
     if(firing&&cool<=0){me.left=!me.left;attack()}
     move(dt);flyShots(dt);wonders(dt);stampede(dt);settle(dt);crumble();timber(dt);rules(dt)
     traffic.update(dt,me,crowd.students,(s,x,z)=>crowd.knock(s,x,z,9))
-    crowd.company(dt,me.x,me.z,sin(yaw),cos(yaw),touch?18:38);crowd.update(dt,me.x,me.z,sin(yaw),cos(yaw),camera);fx.update(dt,renderer.domElement.height*.8)
+    crowd.company(dt,me.x,me.z,sin(yaw),cos(yaw),touch?18:38);crowd.update(dt,me.x,me.z,sin(yaw),cos(yaw),camera);fx.update(dt,renderer.domElement.height*.8,camera)
   }
   function frame(now){
     requestAnimationFrame(frame)
     const real=(now-prev)/1000,dt=min(.05,real);prev=now
+    if(tour.on){tour.frame(now,dirty);return}
     slowmo=max(0,slowmo-real)
+    // Machines that fall behind get fewer pieces and clouds at once, before the picture suffers.
+    lag+=(min(.1,real)-lag)*.15;fx.limit.ease=clamp((.036-lag)/.016,.25,1)
     if(running&&!open)edgeTurn(dt)
     if(running&&!open)step(dt*(slowmo>0?.32:1))
     drawMe();view(dt);if(running&&!open)chatter(dt);speech(running?dt:0);drawPops(running?dt:0);hud(dt)
     // The higher the player, the farther the view reaches through the haze.
     const high=clamp((camera.position.y-groundAt(me.x,me.z)-12)/70,0,1);lift+=(high-lift)*min(1,real*3)
     light.reach(lift);camera.far=480+lift*480;camera.updateProjectionMatrix()
-    light.update(camera.position,now)
+    light.update(camera.position,now);campus.shine(light.night,now,canvas.height)
     if(dirty)resize()
     if(now-thinned>150){thinned=now;campus.thin(camera.position,60,sight*(1+lift*.95))}
     composer&&quality===1?composer.render():renderer.render(scene,camera)
@@ -1172,7 +1188,7 @@ function boot(){
   {
     const shy=[],spares=[meteorMesh(1),stampMesh()];scene.traverse(o=>{if(!o.visible){shy.push(o);o.visible=true}})
     const spare=new T.Mesh(missileShape,meteorMat);scene.add(spare)
-    fx.debris([{pos:new Float32Array(9).fill(-90),col:new Uint8Array(12),center:[0,-90,0],size:1,delay:0}],[0,-90,0],0)
+    fx.debris([{pos:new Float32Array(9).fill(-90),col:new Uint8Array(12),center:[0,-90,0],size:1,delay:0}],[0,-90,0],0);fx.update(.06,600)
     drawMe();view(0);light.update(camera.position,1e6)
     renderer.render(scene,camera)
     scene.remove(spare,...spares);for(const o of shy)o.visible=false
@@ -1188,10 +1204,14 @@ function boot(){
       c.getContext('2d').drawImage(canvas,(canvas.width-w)/2,(canvas.height-h)/2,w,h,0,0,260,220)
     })
     camera.fov=fov;camera.updateProjectionMatrix();me.yaw=0;crowd.alone(false);setRole(was)
+    tour.enter();tour.draw(0)
+    const c=$('.look canvas'),w=min(canvas.width,canvas.height*260/220)*.86,h=w*220/260
+    c.getContext('2d').drawImage(canvas,(canvas.width-w)/2,(canvas.height-h)/2,w,h,0,0,260,220)
+    tour.leave()
   }
   requestAnimationFrame(frame)
   $('#go').disabled=false;sheet(true)
-  window.smash={scene,camera,fx,light,me,campus,crowd,traffic,damage,explode,settle,step,attack,choose,jump,special,roles,setRole,items,finish,begin,restore,renderer,get weapons(){return weapons},
+  window.smash={tour,scene,camera,fx,light,me,campus,crowd,traffic,damage,explode,settle,step,attack,choose,jump,special,roles,setRole,items,finish,begin,restore,renderer,get weapons(){return weapons},
     set(o){if('yaw' in o)yaw=o.yaw;if('pitch' in o)pitch=o.pitch;if('power' in o)power=o.power;if('left' in o)left=o.left},
     get stats(){return {role:role.id,term,razed,cells:queue.reduce((a,q)=>a+q.cells.length,0),left,combo,best,mission:mission?.text,progress,done,queue:queue.length,yaw,pitch,locked,refused,firing,score,hits,wrecked,wrecks,power,fps,level,shown:crowd.shown,ratio:renderer.getPixelRatio(),calls:renderer.info.render.calls,triangles:renderer.info.render.triangles}}}
 }

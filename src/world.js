@@ -2,6 +2,7 @@
 // trees that can be felled, and the light.
 import * as T from 'three'
 import {campus} from './campus/model.js'
+import {glows} from './campus/mesh.js'
 import {buildings,campus as border} from './campus/footprints.js'
 import {grade,shadows,routeLines} from './campus/land.js'
 import {Structure} from './smash.js'
@@ -117,11 +118,17 @@ export function world(){
   for(const m of still)if(m!==soil&&!/lamp|성상|가을 숲/.test(m.name))raster(m,m.name.endsWith('ground')?1.6:.95)
   for(const m of model.children)if(/^(대운동장|만해광장) · solid/.test(m.name))raster(m,.6)
 
-  const skin=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,flatShading:true})
+  const skin=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,flatShading:true}),night={value:0},bulbs=[]
+  skin.onBeforeCompile=s=>{
+    s.uniforms.night=night
+    s.fragmentShader='uniform float night;\n'+s.fragmentShader.replace('#include <emissivemap_fragment>',`if(night>0.&&vColor.a<.9)totalEmissiveRadiance+=night*(vColor.a<.42?mix(vec3(1.05,.66,.27),vec3(.8,.85,.8),step(.3,vColor.a))*(.55+vColor.a):vColor.a<.6?vColor.rgb*1.4+vec3(.2,.12,.04):vColor.rgb*.75);`)
+  }
   if(typeof document!=='undefined')shade(still.filter(m=>m.name.endsWith('ground')))
   for(const m of still){
     m.geometry.deleteAttribute('normal')
     m.material.flatShading=true
+    const kind=m.name.split(' · ').at(-1)
+    if(kind==='lamp'||kind==='windows'||kind==='lantern')bulbs.push(m.material)
     // The ground itself needs no shadow of its own; that saves a third of the shadow pass.
     if(m.name.endsWith('ground'))m.castShadow=false
     for(const o of m.name.endsWith('ground')&&m.geometry.attributes.position.count>9e4?tiles(m):[m]){o.matrixAutoUpdate=false;group.add(o)}
@@ -174,6 +181,53 @@ export function world(){
       group.add(piece)
     }
   }
+  // Halos around the lamps and pools of light under them, all in two draw calls.
+  const halo=(()=>{
+    const tall={value:900}
+    const list=glows.map(([p,size,c,flat,name])=>{
+      const own=structures.filter(s=>s.name===name.split(' · ')[0]&&s.box.distanceToPoint(new T.Vector3(...p))<.5);let hold=null
+      for(const s of own)for(let j=1;j>=-2&&!hold;j--)for(let i=-1;i<2&&!hold;i++)for(let k=-1;k<2&&!hold;k++){
+        const c=s.cellAt(p[0]+i*s.size*.6,p[1]+j*s.height*.6,p[2]+k*s.size*.6);if(c>=0&&s.occ[c])hold=[s,c]
+      }
+      return {p,size,c:new T.Color(c),flat,name,hold}
+    })
+    for(const g of list)g.c.multiplyScalar(g.flat?(/팔정도/.test(g.name)?.07:.13):/연등|팔정도/.test(g.name)?.1:.34)
+    const air=list.filter(g=>!g.flat),floors=list.filter(g=>g.flat),look=(vertex,at)=>new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{night,tall},
+      vertexShader:`attribute vec3 tint;attribute float size;uniform float tall;varying vec3 c;varying vec2 q;void main(){c=tint;q=vec2(0.);vec4 p=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*p;bool flat_=projectionMatrix[2][3]==0.;float px=projectionMatrix[1][1]*tall*.5/(flat_?1.:max(1.,-p.z));if(!flat_)c*=1.-smoothstep(120.,330.,-p.z);${vertex}}`,
+      fragmentShader:`uniform float night;varying vec3 c;varying vec2 q;void main(){float d=length(${at});if(d>1.)discard;float a=(1.-d)*(1.-d);gl_FragColor=vec4(c*a*night,1.);
+#include <colorspace_fragment>
+}`})
+    const geo=(gs,n)=>{
+      const g=new T.BufferGeometry(),p=new Float32Array(gs.length*n*3),c=new Float32Array(gs.length*n*3),z=new Float32Array(gs.length*n),uv=new Float32Array(gs.length*n*2)
+      gs.forEach((o,i)=>{for(let k=0;k<n;k++){
+        const [u,v]=n===1?[0,0]:[[-1,-1],[-1,1],[1,1],[-1,-1],[1,1],[1,-1]][k],e=i*n+k
+        p.set([o.p[0]+u*o.size*.5,o.p[1]+(n>1?.05:0),o.p[2]+v*o.size*.5],e*3);c.set([o.c.r,o.c.g,o.c.b],e*3);z[e]=o.size;uv.set([u,v],e*2)
+      }})
+      g.setAttribute('position',new T.BufferAttribute(p,3));g.setAttribute('tint',new T.BufferAttribute(c,3));g.setAttribute('size',new T.BufferAttribute(z,1));g.setAttribute('at',new T.BufferAttribute(uv,2))
+      return g
+    }
+    const a=new T.Points(geo(air,1),look('gl_PointSize=min(260.,size*px);if(size<=0.)gl_Position=vec4(2.,2.,2.,1.);','(gl_PointCoord-.5)*2.')),b=new T.Mesh(geo(floors,6),look('q=at;if(size<=0.)gl_Position=vec4(2.,2.,2.,1.);','q'))
+    b.material.vertexShader='attribute vec2 at;'+b.material.vertexShader;b.material.side=T.DoubleSide;b.material.polygonOffset=true;b.material.polygonOffsetFactor=b.material.polygonOffsetUnits=-3
+    a.frustumCulled=b.frustumCulled=false;a.renderOrder=b.renderOrder=2;a.visible=b.visible=false
+    return {tall,parts:[[a,air,1],[b,floors,6]]}
+  })()
+  let checked=0
+  function shine(k,now,tall=900){
+    halo.tall.value=tall
+    if(k!==night.value){
+      night.value=k
+      for(const m of bulbs)m.emissive.setRGB(1,.62,.28).multiplyScalar(k*.9)
+      for(const [m] of halo.parts)m.visible=k>0
+    }
+    if(!k||now-checked<250)return
+    checked=now
+    // A lamp that has been knocked down goes dark.
+    for(const [m,gs,n] of halo.parts){
+      const z=m.geometry.attributes.size;let any=false
+      gs.forEach((g,i)=>{const v=!g.hold||g.hold[0].occ[g.hold[1]]?g.size:0;if(z.array[i*n]!==v){z.array.fill(v,i*n,i*n+n);any=true}})
+      if(any)z.needsUpdate=true
+    }
+  }
   const blockers=structures.filter(s=>s.poly)
   const near=(s,x,z)=>x>=s.box.min.x&&x<=s.box.max.x&&z>=s.box.min.z&&z<=s.box.max.z
   // Picks the light version of far structures and skips what the haze hides anyway.
@@ -186,8 +240,17 @@ export function world(){
       if(s&&s.far!==s.geometry){const q=s.box.distanceToPoint(p)/min(1,k),g=q>near*2.4?s.distant:q>near?s.far:s.geometry;if(m.geometry!==g)m.geometry=g}
     }
   }
+  for(const [m] of halo.parts)group.add(m)
+  // Seen as a model from above: everything shows, finer the closer the view.
+  function survey(span){
+    for(const [m,,,s] of drawn){
+      m.visible=true
+      const steps=m.userData.steps,g=steps?steps[span<240?0:1]:s?span>420?s.far:s.geometry:m.geometry
+      if(m.geometry!==g)m.geometry=g
+    }
+  }
   return {
-    group,thin,structures,statue,buildings:blockers,trees,routes:routeLines,border,groundAt,
+    group,thin,survey,shine,structures,statue,buildings:blockers,trees,routes:routeLines,border,groundAt,
     treesNear(x,z,r){
       const out=[]
       for(let i=floor((x-r)/8);i<=floor((x+r)/8);i++)for(let k=floor((z-r)/8);k<=floor((z+r)/8);k++)
@@ -223,16 +286,34 @@ vec3 c=mix(low,up,smoothstep(-.02,.55,h));gl_FragColor=vec4(c,1.);
 }`}))
   dome.renderOrder=-1;dome.frustumCulled=false;scene.add(dome)
   let last=0,lx=1e9,lz=1e9,stale=true
-  let wide=0
+  let wide=0,night=0
+  const resolve=n=>{
+    n=min(n,renderer.capabilities.maxTextureSize)
+    if(sun.shadow.mapSize.x===n)return
+    sun.shadow.mapSize.setScalar(n);sun.shadow.map?.dispose();sun.shadow.map=null
+  }
   // Day, sunset, night and dawn: sun colour and strength, sky light, haze, upper sky.
   const moods=[[0xffe3bb,3.1,0xcfe0ff,0xdfb79d,1.75,.6,0xf4dfc6,[.33,.55,.83]],[0xff9a52,3,0xf2b8b0,0xb0705a,1.35,.7,0xf6b28a,[.36,.3,.55]],
     [0x9db8ff,1.25,0x6f86c8,0x4a4668,1.5,.25,0x34406c,[.012,.022,.075]],[0xffd2dc,2.1,0xc9d4f5,0xb9a3b8,1.7,.45,0xe3cfdc,[.42,.52,.78]]]
   return {
     refresh(){stale=true},
+    get night(){return night},
     mood(n){
+      night=[0,.5,1,.35][n%4]
       const [a,b,c,d,e,f,h,u]=moods[n%moods.length]
       sun.color.set(a);sun.intensity=b;sky.color.set(c);sky.groundColor.set(d);sky.intensity=e;fill.intensity=f
       haze.set(h);scene.fog.color.set(h);dome.material.uniforms.low.value.set(haze.r,haze.g,haze.b);dome.material.uniforms.up.value.set(...u)
+    },
+    // For the view from above: no haze, and one shadow map over all that is in view.
+    survey(x,z,span){
+      scene.fog.near=1e5;scene.fog.far=2e5
+      const c=sun.shadow.camera;Object.assign(c,{left:-span/2,right:span/2,top:span/2,bottom:-span/2,far:1650});c.updateProjectionMatrix()
+      resolve(4096);sun.target.position.set(x,12,z);sun.position.copy(sun.target.position).addScaledVector(dir,600)
+      renderer.shadowMap.needsUpdate=true
+    },
+    ground(){
+      Object.assign(sun.shadow.camera,{left:-75,right:75,top:75,bottom:-75,far:420});sun.shadow.camera.updateProjectionMatrix()
+      resolve(2048);wide=0;last=-1e9;stale=true
     },
     // k: 0 on the ground, 1 at the highest viewpoint.
     reach(k){

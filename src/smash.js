@@ -60,23 +60,28 @@ export class Structure{
   cut(meshes){
     const steps=[this.size,this.height,this.size],o=this.o
     let cap=1<<16,n=0
-    let P=new Float32Array(cap*9),C=new Uint8Array(cap*3),I=new Int32Array(cap)
+    let P=new Float32Array(cap*9),C=new Uint8Array(cap*4),I=new Int32Array(cap)
     const grow=()=>{
       cap*=2
-      const p=new Float32Array(cap*9),c=new Uint8Array(cap*3),i=new Int32Array(cap)
+      const p=new Float32Array(cap*9),c=new Uint8Array(cap*4),i=new Int32Array(cap)
       p.set(P);c.set(C);i.set(I);P=p;C=c;I=i
     }
     const flat=this.flat=new Float32Array(this.count),flatY=this.flatY=new Float32Array(this.count)
+    // The fourth colour channel says how a face shines at night: 255 not at all, 128 like a
+    // lamp, 190 like a lantern, below 100 like a lit room. Every room is on or off as a whole.
+    let shine=0
+    const lit=cell=>{const h=Math.sin(cell*12.9898+this.count)*43758.5453,f=h-floor(h);return f<.72?20+f*110:255}
     const put=(a,b,c,r,g,l)=>{
       if(n===cap)grow()
       const cell=this.cellAt((a[0]+b[0]+c[0])/3,(a[1]+b[1]+c[1])/3,(a[2]+b[2]+c[2])/3)
       P.set(a,n*9);P.set(b,n*9+3);P.set(c,n*9+6)
-      C[n*3]=r;C[n*3+1]=g;C[n*3+2]=l;I[n++]=cell
+      C[n*4]=r;C[n*4+1]=g;C[n*4+2]=l;C[n*4+3]=shine>1?shine:shine?lit(cell):255;I[n++]=cell
       // Area seen from above finds the roof of each column.
       const area=abs((b[0]-a[0])*(c[2]-a[2])-(b[2]-a[2])*(c[0]-a[0]))/2
       if(area>.02){flat[cell]+=area;flatY[cell]+=area*(a[1]+b[1]+c[1])/3}
     }
     for(const m of meshes){
+      const kind=m.name.split(' · ').at(-1);shine=kind==='windows'?1:kind==='lamp'?128:kind==='lantern'||kind.startsWith('sign-')?190:0
       const p=m.geometry.attributes.position.array,q=m.geometry.attributes.color.array
       for(let t=0;t<p.length;t+=9){
         const a=[p[t],p[t+1],p[t+2]],b=[p[t+3],p[t+4],p[t+5]],c=[p[t+6],p[t+7],p[t+8]]
@@ -109,7 +114,7 @@ export class Structure{
     for(let t=0;t<n;t++){
       const e=at[I[t]]++
       for(let v=0;v<9;v++)pos[e*9+v]=P[t*9+v]
-      for(let v=0;v<3;v++){col[e*12+v*4]=C[t*3];col[e*12+v*4+1]=C[t*3+1];col[e*12+v*4+2]=C[t*3+2];col[e*12+v*4+3]=255}
+      for(let v=0;v<3;v++){for(let k=0;k<4;k++)col[e*12+v*4+k]=C[t*4+k]}
     }
     this.pos=pos;this.col=col
     const geo=new T.BufferGeometry()
@@ -236,14 +241,21 @@ export class Structure{
     const {o,size,height,nx,ny,nz}=this,out=[]
     const range=(v,a,s,n)=>[max(0,floor((v-r-a)/s)),min(n-1,floor((v+r-a)/s))]
     const [i0,i1]=range(x,o[0],size,nx),[j0,j1]=range(y,o[1],height,ny),[k0,k1]=range(z,o[2],size,nz)
-    for(let j=j0;j<=j1;j++)for(let k=k0;k<=k1;k++)for(let i=i0;i<=i1;i++){
-      const c=this.id(i,j,k)
-      if(!this.occ[c]||this.keep[c])continue
-      const gap=(v,a,s,e)=>max(0,a+e*s-v,v-a-(e+1)*s)
-      const d=hypot(gap(x,o[0],size,i),gap(y,o[1],height,j),gap(z,o[2],size,k))
-      if(d>=r)continue
-      this.hp[c]-=power*(1-.6*d/r)
-      if(this.hp[c]<=0)out.push(c)
+    const gap=(v,a,s,e)=>max(0,a+e*s-v,v-a-(e+1)*s),L=nx*nz,gx=[],gz=[]
+    for(let i=i0;i<=i1;i++)gx.push(gap(x,o[0],size,i)**2)
+    for(let k=k0;k<=k1;k++)gz.push(gap(z,o[2],size,k)**2)
+    for(let j=j0;j<=j1;j++){
+      const dy=gap(y,o[1],height,j)**2
+      for(let k=k0;k<=k1;k++){
+        const dz=dy+gz[k-k0]
+        if(dz>=r*r)continue
+        for(let i=i0,c=i0+nx*k+L*j;i<=i1;i++,c++){
+          if(!this.occ[c]||this.keep[c])continue
+          const d2=dz+gx[i-i0]
+          if(d2>=r*r)continue
+          if((this.hp[c]-=power*(1-.6*Math.sqrt(d2)/r))<=0)out.push(c)
+        }
+      }
     }
     return out
   }

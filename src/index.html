@@ -44,13 +44,20 @@ button:focus-visible{outline:3px solid #2c6fb3;outline-offset:2px}
 #combo{left:50%;top:92px;transform:translateX(-50%);text-align:center;color:#fff;text-shadow:0 2px 0 var(--ink),2px 0 0 var(--ink),-2px 0 0 var(--ink),0 -2px 0 var(--ink)}
 #combo b{display:block;font-weight:400;font-size:40px;line-height:1;color:var(--gold)}
 #pops b{position:fixed;left:0;top:0;font-weight:400;font-size:26px;color:#ffe27a;white-space:nowrap;pointer-events:none;text-shadow:0 2px 0 var(--ink),2px 0 0 var(--ink),-2px 0 0 var(--ink),0 -2px 0 var(--ink)}
-#roles{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:14px 0}
+#roles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:14px 0}
 .role{display:flex;flex-direction:column;gap:6px;text-align:left;padding:0 0 12px;background:#fff;border:3px solid var(--ink)}
 .role canvas{width:100%;aspect-ratio:260/220;display:block;background:#cfe0ea;border-bottom:3px solid var(--ink)}
 .role>:not(canvas){margin:0 14px}
 .role b{font-weight:400;font-size:26px}.role small{font-size:16px;line-height:1.4;flex:1}
 .role i{font-style:normal;font-size:22px;margin-right:5px}.role em{font-style:normal;font-size:14px;opacity:.72}
 .role[aria-pressed=true]{background:var(--gold);box-shadow:5px 5px 0 var(--ink)}
+.look{background:#e4f0f4}.look b{font-size:22px;line-height:1.7}
+#tour>*{position:fixed}
+#leave{left:16px;top:16px;padding:10px 16px}
+#skies{right:16px;top:16px;display:flex}#skies button,#places button{padding:8px 12px;background:var(--paper);border:0}
+#skies [aria-pressed=true],#places [aria-pressed=true]{background:var(--gold)}
+#places{left:50%;bottom:16px;transform:translateX(-50%);display:flex;max-width:calc(100% - 32px);overflow-x:auto;touch-action:pan-x}#places button{white-space:nowrap;flex:none}
+#hint{left:50%;bottom:72px;transform:translateX(-50%);margin:0;padding:4px 12px;background:#fff8eacc;white-space:nowrap;pointer-events:none}
 .report{display:flex;gap:28px;align-items:center}
 #grade{font-weight:400;font-size:clamp(80px,16vw,150px);line-height:1;color:#d01818;transform:rotate(-8deg);min-width:1.2em;text-align:center}
 #grade-line{font-size:20px;margin:0 0 10px}
@@ -66,7 +73,7 @@ button:focus-visible{outline:3px solid #2c6fb3;outline-offset:2px}
 #talk p{position:fixed;left:0;top:0;margin:0;padding:4px 10px;background:#fff;border:2px solid var(--ink);white-space:nowrap;pointer-events:none}
 .sheet{position:fixed;inset:0;display:grid;place-items:center;overflow:auto;padding:16px;touch-action:pan-y}
 #start{background:#241a1870}#result{background:#241a18a0}#pick{background:#241a1866}
-.box{width:min(1080px,100%);padding:24px 28px}
+.box{width:min(1240px,100%);padding:24px 28px}
 h1{margin:0;font-size:clamp(36px,7vw,68px);line-height:1.1;font-weight:400;color:var(--orange);text-shadow:3px 3px 0 var(--ink)}
 h2{margin:0 0 12px;font-size:22px;font-weight:400}
 .box>p{margin:8px 0 16px}
@@ -89,14 +96,15 @@ details{margin-top:12px;font-size:14px}details pre{white-space:pre-wrap;max-heig
 .touch #hit{background:var(--orange);color:#fff}
 .touch #pad{display:block;position:fixed;width:112px;height:112px;margin:-56px;border:3px solid #fff;border-radius:50%;background:#241a1833;pointer-events:none}
 #pad i{position:absolute;left:33px;top:33px;width:40px;height:40px;border-radius:50%;background:#fff}
-.touch .desk{display:none}
+.touch .desk{display:none}.tips{display:none}.touch .tips{display:inline}
 .touch #special{bottom:auto;top:128px;width:150px}
 .touch #map{width:104px;height:104px}
-@media(max-width:960px){.cards{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:960px){#roles{grid-template-columns:1fr 1fr}.cards{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:700px){
   .cards{grid-template-columns:1fr 1fr}.card{padding:8px}.card b{font-size:16px}.card i{font-size:22px}.card kbd{display:none}
   #start .actions{position:sticky;bottom:-16px;margin:12px -16px -16px;padding:12px 16px;background:var(--paper);border-top:3px solid var(--ink)}#go{padding:10px 18px;font-size:18px}#reset,#quality,#swap,#other,#on{padding:10px;font-size:14px}
   #roles{grid-template-columns:1fr;gap:10px}.role{display:grid;grid-template-columns:104px 1fr;gap:2px 0;padding:0}.role canvas{grid-row:1/5;height:100%;aspect-ratio:auto;object-fit:cover;border-bottom:0;border-right:3px solid var(--ink)}.role>:not(canvas){margin:0 10px}.role b{font-size:20px;margin-top:8px}.role small{font-size:14px}.role i{font-size:16px;margin-right:2px}.role em{margin-bottom:8px}
+  .look b{font-size:18px}
   .report{gap:14px}
   #slots{flex-wrap:wrap;width:184px;gap:4px}
   .box{padding:16px}
@@ -136,6 +144,12 @@ details{margin-top:12px;font-size:14px}details pre{white-space:pre-wrap;max-heig
 
 <section id="pick" class="sheet" hidden><div class="box panel"><h2>무기를 고르세요</h2><div id="pick-list" class="cards"></div></div></section>
 
+<div id="tour" hidden>
+  <button id="leave" class="panel" type="button">← 첫 화면</button>
+  <div id="skies" class="panel"><button type="button">낮</button><button type="button">노을</button><button type="button">밤</button><button type="button">새벽</button></div>
+  <p id="hint"><span class="desk">왼쪽 드래그 돌리기 · 오른쪽 드래그 이동 · 휠 확대</span><span class="tips">한 손가락 돌리기 · 두 손가락 이동과 확대</span></p>
+  <div id="places" class="panel"></div>
+</div>
 <section id="start" class="sheet"><div class="box panel">
   <h1>동국대 부쉬기</h1>
   <p id="lead">역할을 고르세요. 5분 동안 캠퍼스를 부순 만큼 학점이 나옵니다. 전부 부수면 다음 학기로 넘어갑니다.</p>
