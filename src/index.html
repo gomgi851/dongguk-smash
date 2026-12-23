@@ -46,16 +46,16 @@ button:focus-visible{outline:3px solid #2c6fb3;outline-offset:2px}
 #pops b{position:fixed;left:0;top:0;font-weight:400;font-size:26px;color:#ffe27a;white-space:nowrap;pointer-events:none;text-shadow:0 2px 0 var(--ink),2px 0 0 var(--ink),-2px 0 0 var(--ink),0 -2px 0 var(--ink)}
 #roles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:14px 0}
 .role{display:flex;flex-direction:column;gap:6px;text-align:left;padding:0 0 12px;background:#fff;border:3px solid var(--ink)}
-.role canvas{width:100%;aspect-ratio:260/220;display:block;background:#cfe0ea;border-bottom:3px solid var(--ink)}
-.role>:not(canvas){margin:0 14px}
+.role img{object-fit:cover}.role canvas,.role img{width:100%;aspect-ratio:260/220;display:block;background:#cfe0ea;border-bottom:3px solid var(--ink)}
+.role>:not(canvas,img){margin:0 14px}
 .role b{font-weight:400;font-size:26px}.role small{font-size:16px;line-height:1.4;flex:1}
 .role i{font-style:normal;font-size:22px;margin-right:5px}.role em{font-style:normal;font-size:14px;opacity:.72}
 .role[aria-pressed=true]{background:var(--gold);box-shadow:5px 5px 0 var(--ink)}
 .look{background:#e4f0f4}.look b{font-size:22px;line-height:1.7}
 #tour>*{position:fixed}
 #leave{left:16px;top:16px;padding:10px 16px}
-#skies{right:16px;top:16px;display:flex}#skies button,#places button{padding:8px 12px;background:var(--paper);border:0}
-#skies [aria-pressed=true],#places [aria-pressed=true]{background:var(--gold)}
+#skies{right:16px;top:16px;display:flex;align-items:center;gap:8px;padding-left:12px}#hour{width:min(200px,24vw);accent-color:var(--orange)}#building{left:50%;top:45%;transform:translateX(-50%);margin:0;padding:12px 20px;font-size:20px}#skies button,#places button{padding:8px 12px;background:var(--paper);border:0}
+#places [aria-pressed=true]{background:var(--gold)}
 #places{left:50%;bottom:16px;transform:translateX(-50%);display:flex;max-width:calc(100% - 32px);overflow-x:auto;touch-action:pan-x}#places button{white-space:nowrap;flex:none}
 #hint{left:50%;bottom:72px;transform:translateX(-50%);margin:0;padding:4px 12px;background:#fff8eacc;white-space:nowrap;pointer-events:none}
 .report{display:flex;gap:28px;align-items:center}
@@ -103,7 +103,7 @@ details{margin-top:12px;font-size:14px}details pre{white-space:pre-wrap;max-heig
 @media(max-width:700px){
   .cards{grid-template-columns:1fr 1fr}.card{padding:8px}.card b{font-size:16px}.card i{font-size:22px}.card kbd{display:none}
   #start .actions{position:sticky;bottom:-16px;margin:12px -16px -16px;padding:12px 16px;background:var(--paper);border-top:3px solid var(--ink)}#go{padding:10px 18px;font-size:18px}#reset,#quality,#swap,#other,#on{padding:10px;font-size:14px}
-  #roles{grid-template-columns:1fr;gap:10px}.role{display:grid;grid-template-columns:104px 1fr;gap:2px 0;padding:0}.role canvas{grid-row:1/5;height:100%;aspect-ratio:auto;object-fit:cover;border-bottom:0;border-right:3px solid var(--ink)}.role>:not(canvas){margin:0 10px}.role b{font-size:20px;margin-top:8px}.role small{font-size:14px}.role i{font-size:16px;margin-right:2px}.role em{margin-bottom:8px}
+  #roles{grid-template-columns:1fr;gap:10px}.role{display:grid;grid-template-columns:104px 1fr;gap:2px 0;padding:0}.role canvas,.role img{grid-row:1/5;height:100%;aspect-ratio:auto;object-fit:cover;border-bottom:0;border-right:3px solid var(--ink)}.role>:not(canvas,img){margin:0 10px}.role b{font-size:20px;margin-top:8px}.role small{font-size:14px}.role i{font-size:16px;margin-right:2px}.role em{margin-bottom:8px}
   .look b{font-size:18px}
   .report{gap:14px}
   #slots{flex-wrap:wrap;width:184px;gap:4px}
@@ -146,7 +146,8 @@ details{margin-top:12px;font-size:14px}details pre{white-space:pre-wrap;max-heig
 
 <div id="tour" hidden>
   <button id="leave" class="panel" type="button">← 첫 화면</button>
-  <div id="skies" class="panel"><button type="button">낮</button><button type="button">노을</button><button type="button">밤</button><button type="button">새벽</button></div>
+  <div id="skies" class="panel"><output id="hour-text">15:30</output><input id="hour" type="range" min="0" max="1439" value="930" aria-label="시각"><button id="hour-play" type="button">재생</button></div>
+  <p id="building" class="panel" hidden>디오라마 만드는 중…</p>
   <p id="hint"><span class="desk">왼쪽 드래그 돌리기 · 오른쪽 드래그 이동 · 휠 확대</span><span class="tips">한 손가락 돌리기 · 두 손가락 이동과 확대</span></p>
   <div id="places" class="panel"></div>
 </div>

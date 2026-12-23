@@ -6,6 +6,7 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js'
 import {world as makeWorld,lighting,bounds,groundAt,buddha} from './world.js'
 import {effects,sounds,block,join,paint} from './fx.js'
 import {people} from './people.js'
+import overview from './overview.jpg'
 import {makeTour} from './tour.js'
 import {roles,missions,gradeOf,TERMS,termName} from './roles.js'
 import {cars as makeCars} from './cars.js'
@@ -70,7 +71,7 @@ roles.forEach((r,i)=>{
 let tourOpen=()=>{}
 {
   const b=document.createElement('button');b.type='button';b.className='role look'
-  b.innerHTML='<canvas width="260" height="220" aria-hidden="true"></canvas><b>🗺️ 캠퍼스 둘러보기</b><small>부수기 전의 동국대 캠퍼스를 하늘에서 3D 디오라마로 구경합니다.</small><em>돌리기 · 확대 · 낮과 밤</em>'
+  b.innerHTML=`<img src="${overview}" alt=""><b>🗺️ 캠퍼스 둘러보기</b><small>부수기 전의 동국대 캠퍼스를 하늘에서 3D 디오라마로 구경합니다.</small><em>돌리기 · 확대 · 낮과 밤</em>`
   b.onclick=()=>tourOpen();$('#roles').append(b)
 }
 setRole(role)
@@ -342,14 +343,28 @@ function boot(){
   traffic.onBoom((x,y,z)=>{wrecks++;track('car');explode(x,y,z,{r:4.6,power:2.2,fling:18})})
 
   // --- aiming and attacks ---
-  function aim(){
+  // Where the pointer cannot be locked, the visible cursor aims; otherwise the middle of the view.
+  const ray=new T.Vector3()
+  function aim(reach=220){
     camera.getWorldDirection(look)
-    const back=hypot(camera.position.x-me.x,camera.position.y-me.y-1.4,camera.position.z-me.z)
-    for(let d=back;d<220;d+=d<30?.35:1){
-      const x=camera.position.x+look.x*d,y=camera.position.y+look.y*d,z=camera.position.z+look.z*d
+    const p=camera.position
+    if(refused&&!locked&&cursor)ray.set(cursor.x/innerWidth*2-1,1-cursor.y/innerHeight*2,.5).unproject(camera).sub(p).normalize()
+    else ray.copy(look)
+    aim.hit=true
+    for(let d=hypot(p.x-me.x,p.y-me.y-1.4,p.z-me.z);d<reach;d+=d<30?.35:1){
+      const x=p.x+ray.x*d,y=p.y+ray.y*d,z=p.z+ray.z*d
       if(y<groundAt(x,z)||campus.blocked(x,y,z))return v.set(x,y,z)
     }
-    return v.copy(camera.position).addScaledVector(look,220)
+    aim.hit=false
+    return v.copy(p).addScaledVector(ray,reach)
+  }
+  // The super weapons land exactly there, however far. Aimed at the sky they come down ahead.
+  function target(){
+    const g=aim(620)
+    if(!aim.hit){const l=hypot(ray.x,ray.z)||1;g.x=me.x+ray.x/l*110;g.z=me.z+ray.z/l*110}
+    g.x=clamp(g.x,bounds.x0,bounds.x1);g.z=clamp(g.z,bounds.z0,bounds.z1)
+    if(!aim.hit)g.y=groundAt(g.x,g.z)+4
+    return g
   }
   const ready={}
   const fling=(shape,w,x,y,z,vx,vy,vz,more)=>{
@@ -360,18 +375,18 @@ function boot(){
     const w=weapons[weapon],rate=boost>0?.5:1
     if(cool>0||charge?.riding||time<(ready[w.id]||0))return
     cool=min(w.wait,.3)*rate;ready[w.id]=time+w.wait*rate;swing=0;source=w.id
-    const goal=aim().clone(),cx=me.x,cy=me.y+1.35,cz=me.z
-    // What falls from the sky stays within reach when the aim runs off over open ground.
-    if(w.big){
-      const l=hypot(goal.x-cx,goal.z-cz)
-      if(l>85){goal.x=cx+(goal.x-cx)/l*85;goal.z=cz+(goal.z-cz)/l*85;goal.y=groundAt(goal.x,goal.z)+4}
-    }
+    const goal=(w.big?target():aim()).clone(),cx=me.x,cy=me.y+1.35,cz=me.z
     const d=new T.Vector3(goal.x-cx,goal.y-cy,goal.z-cz).normalize()
-    me.yaw=atan2(look.x,look.z);me.face=.5
+    me.yaw=atan2(d.x,d.z);me.face=.5
     const hx=cx+d.x*.9,hy=cy+.15,hz=cz+d.z*.9
     shoot[w.kind](w,{goal,d,cx,cy,cz,hx,hy,hz})
   }
   // One function per kind of weapon.
+  // A streak from the hand to the spot shows where a super weapon went.
+  function trail(g,w){
+    const n=min(40,floor(g.distanceTo(me)/3))
+    for(let i=1;i<=n;i++){const k=i/n;fx.puff(me.x+(g.x-me.x)*k,me.y+1.5+(g.y-me.y-1.5)*k,me.z+(g.z-me.z)*k,{n:1,r:.2,size:1.6,speed:.6,life:.3,color:w.tint,alpha:1,hot:true,delay:k*.12})}
+  }
   const shoot={
     shot(w,{d,hx,hy,hz}){
       const j=.012
@@ -387,7 +402,7 @@ function boot(){
       const side=new T.Vector3(cos(yaw),0,-sin(yaw)),n=w.count
       for(let i=0;i<n;i++){
         const a=(i-(n-1)/2)*34/n,e=w.spread
-        fling(ammo[w.id],w,0,-90,0,d.x*16+side.x*a,d.y*16+rnd(9,16),d.z*16+side.z*a,{home:goal.clone().add(new T.Vector3(rnd(-e,e),rnd(-3,e*.8),rnd(-e,e))),t:-i*.045}).mesh.visible=false
+        fling(ammo[w.id],w,0,-90,0,d.x*16+side.x*a,d.y*16+rnd(9,16),d.z*16+side.z*a,{fast:max(1,goal.distanceTo(me)/70),home:goal.clone().add(new T.Vector3(rnd(-e,e),rnd(-3,e*.8),rnd(-e,e))),t:-i*.045}).mesh.visible=false
       }
       if(w.big){toast('수강신청 시작!','정원 0명 남음');shake=max(shake,.4)}
     },
@@ -395,8 +410,7 @@ function boot(){
     hole(w,{goal,d,cx,cy,cz}){
       const slot=holes.find(h=>!h.pull)
       if(!slot)return
-      const l=min(70,goal.distanceTo(me)||70),x=cx+d.x*l,z=cz+d.z*l
-      slot.pull={x,y:max(cy+d.y*l,groundAt(x,z)+10),z,t:0,step:0,w};sound.warp()
+      slot.pull={x:goal.x,y:max(goal.y,groundAt(goal.x,goal.z)+10),z:goal.z,t:0,step:0,w};sound.warp();trail(goal,w)
     },
     drop(w,{goal}){
       const y=max(goal.y,groundAt(goal.x,goal.z))
@@ -419,11 +433,12 @@ function boot(){
     orbit(w,{goal}){
       orbit={x:goal.x,z:goal.z,y:groundAt(goal.x,goal.z),t:0,step:0,w};sound.warp();sound.launch();toast('GPU 100% 가동','랩실 전기가 나갔습니다')
     },
-    nova(w){
-      nova={x:me.x,y:me.y,z:me.z,t:0,step:0,r:4,w}
-      fx.wave(me.x,me.y+1,me.z,w.r,w.tint,1.1);fx.wave(me.x,me.y+1,me.z,w.r*.6,0xfff4c8,.8)
+    nova(w,{goal}){
+      const {x,z}=goal,y=groundAt(x,z)
+      nova={x,y,z,t:0,step:0,r:4,w};trail(goal,w)
+      fx.wave(x,y+1,z,w.r,w.tint,1.1);fx.wave(x,y+1,z,w.r*.6,0xfff4c8,.8)
       sound.trumpet();sound.quake();shake=1.2;linger(.45);toast('종강!!!','모든 수업이 끝났습니다')
-      for(let i=0;i<7;i++)fx.puff(me.x,me.y+2,me.z,{n:16,r:1.5,size:.5,speed:26,life:2.2,color:[0xff5a5a,0xffd34d,0x5ad1ff,0x7dff8a,0xff8ae0,0xffffff,0xff9a3a][i],alpha:1,hot:i%2===0,drop:11,up:1.6})
+      for(let i=0;i<7;i++)fx.puff(x,y+3,z,{n:16,r:1.5,size:.5,speed:26,life:2.2,color:[0xff5a5a,0xffd34d,0x5ad1ff,0x7dff8a,0xff8ae0,0xffffff,0xff9a3a][i],alpha:1,hot:i%2===0,drop:11,up:1.6})
     },
     runners(w,{goal,cx,cz}){
       const a=atan2(goal.x-cx,goal.z-cz)
@@ -535,7 +550,7 @@ function boot(){
     }
     pillar.visible=!!orbit
     if(orbit){
-      const o=orbit,g=aim(),dx=g.x-o.x,dz=g.z-o.z,l=hypot(dx,dz)||1,m=min(l,60*dt);o.t+=dt;o.step+=dt
+      const o=orbit,g=target(),dx=g.x-o.x,dz=g.z-o.z,l=hypot(dx,dz)||1,m=min(l,max(70,l*3)*dt);o.t+=dt;o.step+=dt
       o.x+=dx/l*m;o.z+=dz/l*m;o.y=groundAt(o.x,o.z)
       const k=min(1,o.t*4)*min(1,max(0,3.4-o.t)*4)*(.88+random()*.24)
       pillar.position.set(o.x,o.y+170,o.z);pillarCore.scale.set(3.6*k,3.6*k,170);pillarHalo.scale.set(10*k,10*k,170)
@@ -585,7 +600,7 @@ function boot(){
       if(s.t<0)continue
       if(s.home){
         if(!s.mesh.visible){s.mesh.visible=true;p.set(me.x-cos(yaw)*.4,me.y+1.7,me.z+sin(yaw)*.4)}
-        const dx=s.home.x-p.x,dy=s.home.y-p.y,dz=s.home.z-p.z,l=hypot(dx,dy,dz)||1,k=min(1,dt*(1+s.t*5)),v=22+s.t*46
+        const dx=s.home.x-p.x,dy=s.home.y-p.y,dz=s.home.z-p.z,l=hypot(dx,dy,dz)||1,k=min(1,dt*(1+s.t*5)),v=(22+s.t*46)*s.fast
         s.vx+=(dx/l*v-s.vx)*k;s.vy+=(dy/l*v-s.vy)*k;s.vz+=(dz/l*v-s.vz)*k
         if(l<2.2)s.t=9
       }
@@ -810,11 +825,11 @@ function boot(){
   function records(){for(const r of roles){const b=store[r.id],e=$('#best-'+r.id);if(e)e.textContent=b?`최고 ${gradeOf(b.n)[1]} · ${b.n}동`:'기록 없음'}}
 
   // --- movement ---
-  const CEILING=135
+  const CEILING=300
   function jump(){
     // Any number of jumps, up to a ceiling from which the whole campus can be seen.
     const count=++me.jumps,n=count<6?count:2+(count-2)%4,room=max(0,CEILING-me.y)
-    me.style=n;me.vy=min([9.2,10.5,11,11.8,17][n-1]+(count>5?3:0),Math.sqrt(44*room)+1.5);me.ground=false;me.y+=.02;me.air=0
+    me.style=n;me.vy=min([9.2,10.5,11,11.8,17][n-1]+(count>5?3:0)+min(20,max(0,me.y-groundAt(me.x,me.z)-20)/7),Math.sqrt(44*room)+1.5);me.ground=false;me.y+=.02;me.air=0
     if(room<4&&time-(me.told||-99)>12){me.told=time;toast('여기가 최고 높이','아래를 내려다보세요 · 착지하면 내려찍기')}
     if(n>1){
       sound.swing()
@@ -834,7 +849,7 @@ function boot(){
     const l=hypot(f,r);if(l>1){f/=l;r/=l}
     let speed=keys.has('ShiftLeft')||keys.has('ShiftRight')||hypot(stick.x,stick.y)>.92?13:7.2
     if(boost>0)speed*=1.5
-    if(!me.ground)speed*=1+min(1.2,max(0,me.y-groundAt(me.x,me.z))/50)
+    if(!me.ground)speed*=1+min(2.4,max(0,me.y-groundAt(me.x,me.z))/50)
     const tx=(sin(yaw)*f-cos(yaw)*r)*speed,tz=(cos(yaw)*f+sin(yaw)*r)*speed,k=min(1,dt*(me.ground?12:3.2))
     me.vx+=(tx-me.vx)*k;me.vz+=(tz-me.vz)*k
     // Small steps keep fast movement from passing through a wall.
@@ -1040,9 +1055,13 @@ function boot(){
     open=on;$('#pick').hidden=!on;firing=false
     if(on){if(document.pointerLockElement)document.exitPointerLock()}else if(running)lock()
   }
-  const tour=makeTour({scene,renderer,canvas,campus,light,resize})
-  tourOpen=()=>{if(begun)restore();begun=false;start.hidden=true;$('#tour').hidden=false;tour.enter()}
-  const leave=()=>{tour.leave();$('#tour').hidden=true;sheet(true)}
+  const tour=makeTour({renderer,canvas,resize})
+  tourOpen=()=>{
+    start.hidden=true;$('#tour').hidden=false;$('#building').hidden=tour.ready
+    // Let the notice show before the diorama is built.
+    if(tour.ready)tour.enter();else setTimeout(()=>{tour.enter();$('#building').hidden=true},60)
+  }
+  const leave=()=>{if(!tour.on)return;tour.leave();light.refresh();$('#tour').hidden=true;sheet(true)}
   $('#leave').onclick=leave
   $('#go').onclick=()=>picking?begin():play()
   $('#again').onclick=begin
@@ -1164,13 +1183,15 @@ function boot(){
     const real=(now-prev)/1000,dt=min(.05,real);prev=now
     if(tour.on){tour.frame(now,dirty);return}
     slowmo=max(0,slowmo-real)
+    // The crosshair sits where shots go.
+    {const free=refused&&!locked&&cursor;$('#aim').style.transform=free?`translate(${cursor.x-innerWidth/2}px,${cursor.y-innerHeight/2}px)`:''}
     // Machines that fall behind get fewer pieces and clouds at once, before the picture suffers.
     lag+=(min(.1,real)-lag)*.15;fx.limit.ease=clamp((.036-lag)/.016,.25,1)
     if(running&&!open)edgeTurn(dt)
     if(running&&!open)step(dt*(slowmo>0?.32:1))
     drawMe();view(dt);if(running&&!open)chatter(dt);speech(running?dt:0);drawPops(running?dt:0);hud(dt)
     // The higher the player, the farther the view reaches through the haze.
-    const high=clamp((camera.position.y-groundAt(me.x,me.z)-12)/70,0,1);lift+=(high-lift)*min(1,real*3)
+    const up=camera.position.y-groundAt(me.x,me.z),high=clamp((up-12)/70,0,1)+clamp((up-90)/160,0,.6);lift+=(high-lift)*min(1,real*3)
     light.reach(lift);camera.far=480+lift*480;camera.updateProjectionMatrix()
     light.update(camera.position,now);campus.shine(light.night,now,canvas.height)
     if(dirty)resize()
@@ -1204,14 +1225,10 @@ function boot(){
       c.getContext('2d').drawImage(canvas,(canvas.width-w)/2,(canvas.height-h)/2,w,h,0,0,260,220)
     })
     camera.fov=fov;camera.updateProjectionMatrix();me.yaw=0;crowd.alone(false);setRole(was)
-    tour.enter();tour.draw(0)
-    const c=$('.look canvas'),w=min(canvas.width,canvas.height*260/220)*.86,h=w*220/260
-    c.getContext('2d').drawImage(canvas,(canvas.width-w)/2,(canvas.height-h)/2,w,h,0,0,260,220)
-    tour.leave()
   }
   requestAnimationFrame(frame)
   $('#go').disabled=false;sheet(true)
-  window.smash={tour,scene,camera,fx,light,me,campus,crowd,traffic,damage,explode,settle,step,attack,choose,jump,special,roles,setRole,items,finish,begin,restore,renderer,get weapons(){return weapons},
+  window.smash={tour,aim,target,get cursor(){return cursor},set cursor(c){refused=true;cursor=c},scene,camera,fx,light,me,campus,crowd,traffic,damage,explode,settle,step,attack,choose,jump,special,roles,setRole,items,finish,begin,restore,renderer,get weapons(){return weapons},
     set(o){if('yaw' in o)yaw=o.yaw;if('pitch' in o)pitch=o.pitch;if('power' in o)power=o.power;if('left' in o)left=o.left},
     get stats(){return {role:role.id,term,razed,cells:queue.reduce((a,q)=>a+q.cells.length,0),left,combo,best,mission:mission?.text,progress,done,queue:queue.length,yaw,pitch,locked,refused,firing,score,hits,wrecked,wrecks,power,fps,level,shown:crowd.shown,ratio:renderer.getPixelRatio(),calls:renderer.info.render.calls,triangles:renderer.info.render.triangles}}}
 }

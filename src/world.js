@@ -193,7 +193,7 @@ export function world(){
     })
     for(const g of list)g.c.multiplyScalar(g.flat?(/팔정도/.test(g.name)?.07:.13):/연등|팔정도/.test(g.name)?.1:.34)
     const air=list.filter(g=>!g.flat),floors=list.filter(g=>g.flat),look=(vertex,at)=>new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{night,tall},
-      vertexShader:`attribute vec3 tint;attribute float size;uniform float tall;varying vec3 c;varying vec2 q;void main(){c=tint;q=vec2(0.);vec4 p=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*p;bool flat_=projectionMatrix[2][3]==0.;float px=projectionMatrix[1][1]*tall*.5/(flat_?1.:max(1.,-p.z));if(!flat_)c*=1.-smoothstep(120.,330.,-p.z);${vertex}}`,
+      vertexShader:`attribute vec3 tint;attribute float size;uniform float tall;varying vec3 c;varying vec2 q;void main(){c=tint;q=vec2(0.);vec4 p=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*p;float px=projectionMatrix[1][1]*tall*.5/max(1.,-p.z);c*=1.-smoothstep(120.,330.,-p.z);${vertex}}`,
       fragmentShader:`uniform float night;varying vec3 c;varying vec2 q;void main(){float d=length(${at});if(d>1.)discard;float a=(1.-d)*(1.-d);gl_FragColor=vec4(c*a*night,1.);
 #include <colorspace_fragment>
 }`})
@@ -241,16 +241,8 @@ export function world(){
     }
   }
   for(const [m] of halo.parts)group.add(m)
-  // Seen as a model from above: everything shows, finer the closer the view.
-  function survey(span){
-    for(const [m,,,s] of drawn){
-      m.visible=true
-      const steps=m.userData.steps,g=steps?steps[span<240?0:1]:s?span>420?s.far:s.geometry:m.geometry
-      if(m.geometry!==g)m.geometry=g
-    }
-  }
   return {
-    group,thin,survey,shine,structures,statue,buildings:blockers,trees,routes:routeLines,border,groundAt,
+    group,thin,shine,structures,statue,buildings:blockers,trees,routes:routeLines,border,groundAt,
     treesNear(x,z,r){
       const out=[]
       for(let i=floor((x-r)/8);i<=floor((x+r)/8);i++)for(let k=floor((z-r)/8);k<=floor((z+r)/8);k++)
@@ -287,11 +279,6 @@ vec3 c=mix(low,up,smoothstep(-.02,.55,h));gl_FragColor=vec4(c,1.);
   dome.renderOrder=-1;dome.frustumCulled=false;scene.add(dome)
   let last=0,lx=1e9,lz=1e9,stale=true
   let wide=0,night=0
-  const resolve=n=>{
-    n=min(n,renderer.capabilities.maxTextureSize)
-    if(sun.shadow.mapSize.x===n)return
-    sun.shadow.mapSize.setScalar(n);sun.shadow.map?.dispose();sun.shadow.map=null
-  }
   // Day, sunset, night and dawn: sun colour and strength, sky light, haze, upper sky.
   const moods=[[0xffe3bb,3.1,0xcfe0ff,0xdfb79d,1.75,.6,0xf4dfc6,[.33,.55,.83]],[0xff9a52,3,0xf2b8b0,0xb0705a,1.35,.7,0xf6b28a,[.36,.3,.55]],
     [0x9db8ff,1.25,0x6f86c8,0x4a4668,1.5,.25,0x34406c,[.012,.022,.075]],[0xffd2dc,2.1,0xc9d4f5,0xb9a3b8,1.7,.45,0xe3cfdc,[.42,.52,.78]]]
@@ -304,21 +291,10 @@ vec3 c=mix(low,up,smoothstep(-.02,.55,h));gl_FragColor=vec4(c,1.);
       sun.color.set(a);sun.intensity=b;sky.color.set(c);sky.groundColor.set(d);sky.intensity=e;fill.intensity=f
       haze.set(h);scene.fog.color.set(h);dome.material.uniforms.low.value.set(haze.r,haze.g,haze.b);dome.material.uniforms.up.value.set(...u)
     },
-    // For the view from above: no haze, and one shadow map over all that is in view.
-    survey(x,z,span){
-      scene.fog.near=1e5;scene.fog.far=2e5
-      const c=sun.shadow.camera;Object.assign(c,{left:-span/2,right:span/2,top:span/2,bottom:-span/2,far:1650});c.updateProjectionMatrix()
-      resolve(4096);sun.target.position.set(x,12,z);sun.position.copy(sun.target.position).addScaledVector(dir,600)
-      renderer.shadowMap.needsUpdate=true
-    },
-    ground(){
-      Object.assign(sun.shadow.camera,{left:-75,right:75,top:75,bottom:-75,far:420});sun.shadow.camera.updateProjectionMatrix()
-      resolve(2048);wide=0;last=-1e9;stale=true
-    },
     // k: 0 on the ground, 1 at the highest viewpoint.
     reach(k){
       scene.fog.near=100+k*260;scene.fog.far=345+k*520;dome.scale.setScalar(1+k)
-      if(abs(k-wide)>.12||(k===0&&wide)){wide=k;const c=sun.shadow.camera,r=75+k*130;c.left=c.bottom=-r;c.right=c.top=r;c.updateProjectionMatrix();stale=true}
+      if(abs(k-wide)>.12||(k===0&&wide)){wide=k;const c=sun.shadow.camera,r=75+k*130;c.left=c.bottom=-r;c.right=c.top=r;c.updateProjectionMatrix();sun.shadow.normalBias=.0016*r;stale=true;last=min(last,performance.now()-900)}
     },
     // Only the still world casts mapped shadows, so the map is redrawn when it changes.
     update(p,now){

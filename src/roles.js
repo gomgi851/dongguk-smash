@@ -11,7 +11,7 @@ export const roles=[
       {id:'zip',kind:'lob',name:'과제.zip',icon:'🗂️',text:'밤 11시 59분 제출. 튕기다가 마감과 함께 폭발.',wait:.17,fuse:1.6,r:8,power:3.8,fling:25},
       {id:'rider',kind:'bounce',name:'무임승차 조원',icon:'🛋️',text:'팀플에서 아무것도 안 한 조원을 던집니다. 세 번 튕기며 세 번 폭발.',wait:.32,r:6.2,power:3.4,fling:26},
       {id:'click',kind:'swarm',name:'수강신청 광클',icon:'🖱️',big:true,text:'커서 28개가 몰려가 건물 정원까지 0.1초 만에 마감시킵니다.',wait:.55,count:28,spread:36,r:21,power:20,fling:26,tint:0x3f8cff},
-      {id:'end',kind:'nova',name:'종강 선언',icon:'🎉',big:true,text:'외치는 순간 사방 90m의 수업이 전부 끝납니다. 건물도요.',wait:3.2,r:90,power:40,fling:34,tint:0xffd34d}
+      {id:'end',kind:'nova',name:'종강 선언',icon:'🎉',big:true,text:'커서로 찍은 곳에 외칩니다. 그 주변 90m의 수업이 전부 끝납니다. 건물도요.',wait:3.2,r:90,power:40,fling:34,tint:0xffd34d}
     ]},
   {id:'grad',name:'대학원생',icon:'🧪',text:'집에 간 기억이 없다. 연구 장비로 멀리서 녹이는 화력파.',special:'카페인 각성',
     look:{top:0xf4f5f2,sleeve:0xf4f5f2,pants:0x4b5059,hair:0x15110f,skin:0xf0d2b4,bag:0x23242a,coat:0xf4f5f2},wear:{nobag:true,coat:true,tired:true,messy:true},
