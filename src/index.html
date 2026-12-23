@@ -39,8 +39,7 @@ button:focus-visible{outline:3px solid #2c6fb3;outline-offset:2px}
 #slots .big{border-color:#b83c0b}#slots .big kbd{background:#b83c0b}
 #slots button[aria-pressed=true]{background:var(--gold);transform:translateY(-6px)}
 #clock.late{color:#d01818}
-#stars{color:var(--gold);text-shadow:0 0 0 var(--ink),1px 1px 0 var(--ink),-1px 1px 0 var(--ink),1px -1px 0 var(--ink),-1px -1px 0 var(--ink);font-size:20px;letter-spacing:2px}
-#mission{left:16px;top:188px;width:236px;padding:8px 12px}
+#mission{left:16px;top:210px;width:236px;padding:8px 12px}
 #mission b{font-weight:400;display:block;padding-right:52px}#mission small{position:absolute;right:12px;top:9px;color:#b83c0b}
 #combo{left:50%;top:92px;transform:translateX(-50%);text-align:center;color:#fff;text-shadow:0 2px 0 var(--ink),2px 0 0 var(--ink),-2px 0 0 var(--ink),0 -2px 0 var(--ink)}
 #combo b{display:block;font-weight:400;font-size:40px;line-height:1;color:var(--gold)}
@@ -105,7 +104,7 @@ details{margin-top:12px;font-size:14px}details pre{white-space:pre-wrap;max-heig
   #place{top:auto;bottom:196px;width:200px}
   .touch #bottom{bottom:118px;left:16px;transform:none;align-items:flex-start}
   #slots button{width:42px;height:50px;padding-top:16px}#slots kbd{height:16px;font-size:14px;line-height:15px}#slots i{font-size:19px;line-height:28px}
-  #stats{padding:6px 10px;left:8px;top:8px;gap:0 10px;font-size:14px}#mission{left:8px;top:142px;width:172px;font-size:14px;padding:6px 10px}.touch #special{left:8px;top:216px;width:172px}
+  #stats{padding:6px 10px;left:8px;top:8px;gap:0 10px;font-size:14px}#mission{left:8px;top:160px;width:172px;font-size:14px;padding:6px 10px}.touch #special{left:8px;top:234px;width:172px}
   #combo{top:200px;left:auto;right:16px;transform:none}#combo b{font-size:30px}#side{right:8px;top:8px}
   .touch .fingers{bottom:20px}
 }
@@ -117,13 +116,14 @@ details{margin-top:12px;font-size:14px}details pre{white-space:pre-wrap;max-heig
 <div id="talk"></div>
 <dl id="stats" class="hud panel">
   <dt>남은 시간</dt><dd id="clock" class="big">5:00</dd>
+  <dt>학기</dt><dd id="term">1학년 1학기</dd>
   <dt>현재 학점</dt><dd id="now">F</dd>
   <dt>피해액</dt><dd id="score">0억 원</dd>
   <dt>철거한 건물</dt><dd id="wrecked">0</dd>
   <dt>때린 횟수</dt><dd id="hits">0번</dd>
 </dl>
 <div id="place" class="hud panel" hidden><b></b><span class="bar"><i></i></span><small></small></div>
-<div id="side" class="hud"><canvas id="map" aria-label="미니맵"></canvas><span id="stars" title="경비 출동 단계">☆☆☆☆☆</span><button id="pause" class="panel" type="button">일시정지</button></div>
+<div id="side" class="hud"><canvas id="map" aria-label="미니맵"></canvas><button id="pause" class="panel" type="button">일시정지</button></div>
 <div id="mission" class="hud panel"><small></small><b></b><span class="bar"><i></i></span></div>
 <div id="combo" class="hud" hidden><b></b><span></span></div>
 <div id="pops"></div>
@@ -138,7 +138,7 @@ details{margin-top:12px;font-size:14px}details pre{white-space:pre-wrap;max-heig
 
 <section id="start" class="sheet"><div class="box panel">
   <h1>동국대 부쉬기</h1>
-  <p id="lead">역할을 고르세요. 5분 동안 캠퍼스를 부순 만큼 학점이 나옵니다.</p>
+  <p id="lead">역할을 고르세요. 5분 동안 캠퍼스를 부순 만큼 학점이 나옵니다. 전부 부수면 다음 학기로 넘어갑니다.</p>
   <p id="paused" hidden>일시정지. 시간도 멈춰 있어요.</p>
   <div id="roles"></div>
   <ul class="keys desk">

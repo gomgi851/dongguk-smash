@@ -294,9 +294,11 @@ export class Structure{
   }
   get ruin(){return this.total?this.dead/this.total:0}
   restore(){
+    const any=this.saved.length>0;this.touched.clear()
     for(const [a,slice] of this.saved)this.pos.set(slice,a)
     this.saved=[];this.dead=0;this.fallen=false
     this.occ.set(this.occ0);this.hp.fill(1);this.layer.set(this.layer0)
-    this.attr.clearUpdateRanges();this.attr.needsUpdate=true
+    // Buildings nobody touched need no new upload.
+    if(any){this.attr.clearUpdateRanges();this.attr.needsUpdate=true}
   }
 }

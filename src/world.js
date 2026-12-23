@@ -207,7 +207,7 @@ export function world(){
 
 export function lighting(scene,renderer){
   const sun=new T.DirectionalLight(0xffe3bb,3.1),dir=new T.Vector3(.62,.72,-.5).normalize()
-  scene.add(sun,sun.target,new T.HemisphereLight(0xcfe0ff,0xdfb79d,1.75))
+  const sky=new T.HemisphereLight(0xcfe0ff,0xdfb79d,1.75);scene.add(sun,sun.target,sky)
   const fill=new T.DirectionalLight(0xffe2c4,.6);fill.position.set(-.5,.35,1);scene.add(fill)
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;renderer.shadowMap.autoUpdate=false
   sun.castShadow=true;sun.shadow.mapSize.setScalar(2048)
@@ -215,17 +215,25 @@ export function lighting(scene,renderer){
   Object.assign(sun.shadow.camera,{left:-75,right:75,top:75,bottom:-75,near:10,far:420})
   const haze=new T.Color(0xf4dfc6)
   scene.fog=new T.Fog(haze,100,345);scene.background=haze
-  const dome=new T.Mesh(new T.SphereGeometry(430,24,16),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,
+  const dome=new T.Mesh(new T.SphereGeometry(430,24,16),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,uniforms:{low:{value:new T.Vector3(.904,.737,.565)},up:{value:new T.Vector3(.33,.55,.83)}},
     vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader:`varying vec3 d;void main(){float h=normalize(d).y;
-vec3 c=mix(vec3(.904,.737,.565),vec3(.33,.55,.83),smoothstep(-.02,.55,h));gl_FragColor=vec4(c,1.);
+    fragmentShader:`varying vec3 d;uniform vec3 low,up;void main(){float h=normalize(d).y;
+vec3 c=mix(low,up,smoothstep(-.02,.55,h));gl_FragColor=vec4(c,1.);
 #include <colorspace_fragment>
 }`}))
   dome.renderOrder=-1;dome.frustumCulled=false;scene.add(dome)
   let last=0,lx=1e9,lz=1e9,stale=true
   let wide=0
+  // Day, sunset, night and dawn: sun colour and strength, sky light, haze, upper sky.
+  const moods=[[0xffe3bb,3.1,0xcfe0ff,0xdfb79d,1.75,.6,0xf4dfc6,[.33,.55,.83]],[0xff9a52,3,0xf2b8b0,0xb0705a,1.35,.7,0xf6b28a,[.36,.3,.55]],
+    [0x9db8ff,1.25,0x6f86c8,0x4a4668,1.5,.25,0x34406c,[.012,.022,.075]],[0xffd2dc,2.1,0xc9d4f5,0xb9a3b8,1.7,.45,0xe3cfdc,[.42,.52,.78]]]
   return {
     refresh(){stale=true},
+    mood(n){
+      const [a,b,c,d,e,f,h,u]=moods[n%moods.length]
+      sun.color.set(a);sun.intensity=b;sky.color.set(c);sky.groundColor.set(d);sky.intensity=e;fill.intensity=f
+      haze.set(h);scene.fog.color.set(h);dome.material.uniforms.low.value.set(haze.r,haze.g,haze.b);dome.material.uniforms.up.value.set(...u)
+    },
     // k: 0 on the ground, 1 at the highest viewpoint.
     reach(k){
       scene.fog.near=100+k*260;scene.fog.far=345+k*520;dome.scale.setScalar(1+k)

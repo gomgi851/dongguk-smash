@@ -3,7 +3,6 @@
 // r/power: damage to buildings; fling: speed given to people and cars; big: one of the two super weapons.
 export const roles=[
   {id:'student',name:'대학생',icon:'🎓',text:'시험은 망했고 체력은 남았다. 발로 뛰며 때려 부수는 근접파.',special:'코끼리 돌진',
-    caught:'경비 아저씨에게 잡혔어요 · 학생증 압수',
     look:{top:0x121214,sleeve:0xf6f4ee,pants:0x23242a,hair:0x1d1715,skin:0xffd9b8,bag:0x23242a},wear:{jacket:true,nobag:true},
     weapons:[
       {id:'bat',kind:'melee',name:'야구배트',icon:'🏏',text:'과 대항전 4번 타자. 학생도 자동차도 홈런.',wait:.2,reach:3.6,r:1.9,power:.9,fling:27},
@@ -11,11 +10,10 @@ export const roles=[
       {id:'ice',kind:'shot',name:'얼죽아 기관총',icon:'🧊',text:'한겨울에도 아이스 아메리카노. 얼음을 난사합니다.',wait:.07,speed:88,r:2.7,power:1.4,fling:15,tint:0x9fe4ff},
       {id:'zip',kind:'lob',name:'과제.zip',icon:'🗂️',text:'밤 11시 59분 제출. 튕기다가 마감과 함께 폭발.',wait:.17,fuse:1.6,r:8,power:3.8,fling:25},
       {id:'rider',kind:'bounce',name:'무임승차 조원',icon:'🛋️',text:'팀플에서 아무것도 안 한 조원을 던집니다. 세 번 튕기며 세 번 폭발.',wait:.32,r:6.2,power:3.4,fling:26},
-      {id:'click',kind:'swarm',name:'수강신청 광클',icon:'🖱️',big:true,text:'커서 14개가 목표로 몰려가 0.1초 만에 마감시킵니다.',wait:.55,count:14,spread:9,r:6.6,power:5,fling:26,tint:0x3f8cff},
-      {id:'end',kind:'nova',name:'종강 선언',icon:'🎉',big:true,text:'외치는 순간 사방 40m의 수업이 전부 끝납니다. 건물도요.',wait:3.2,r:40,power:9,fling:34,tint:0xffd34d}
+      {id:'click',kind:'swarm',name:'수강신청 광클',icon:'🖱️',big:true,text:'커서 28개가 몰려가 건물 정원까지 0.1초 만에 마감시킵니다.',wait:.55,count:28,spread:36,r:21,power:20,fling:26,tint:0x3f8cff},
+      {id:'end',kind:'nova',name:'종강 선언',icon:'🎉',big:true,text:'외치는 순간 사방 90m의 수업이 전부 끝납니다. 건물도요.',wait:3.2,r:90,power:40,fling:34,tint:0xffd34d}
     ]},
   {id:'grad',name:'대학원생',icon:'🧪',text:'집에 간 기억이 없다. 연구 장비로 멀리서 녹이는 화력파.',special:'카페인 각성',
-    caught:'경비 아저씨에게 잡혔어요 · 이 시간에 또 랩실이에요?',
     look:{top:0xf4f5f2,sleeve:0xf4f5f2,pants:0x4b5059,hair:0x15110f,skin:0xf0d2b4,bag:0x23242a,coat:0xf4f5f2},wear:{nobag:true,coat:true,tired:true,messy:true},
     weapons:[
       {id:'paper',kind:'melee',name:'리젝 논문',icon:'📄',text:'떨어진 논문 뭉치로 양쪽 따귀. 제일 빠른 연타.',wait:.1,reach:3.4,r:2,power:1,fling:18},
@@ -23,11 +21,10 @@ export const roles=[
       {id:'can',kind:'cone',name:'에너지드링크 분사',icon:'🥤',text:'하루 네 캔의 힘. 앞쪽을 부채꼴로 쓸어버립니다.',wait:.16,reach:18,r:3.4,power:1.3,fling:23,tint:0xc8ff3d},
       {id:'review',kind:'swarm',name:'리뷰어 2의 지적',icon:'🖍️',text:'빨간펜 7개가 사소한 것까지 쫓아가 지적합니다.',wait:.34,count:7,spread:6,r:4.8,power:3.1,fling:21,tint:0xff3a1a},
       {id:'final',kind:'split',name:'최종_진짜최종',icon:'💾',text:'터지면 진짜최종, 찐최종, 최종v27로 갈라져 또 터집니다.',wait:.36,fuse:1.1,r:6.4,power:3.4,fling:24},
-      {id:'hole',kind:'hole',name:'졸업 블랙홀',icon:'🌀',big:true,text:'졸업 날짜를 삼킨 그것. 넓게 빨아들인 뒤 터집니다. 동시에 3개.',wait:.9,r:19,power:8,fling:36,tint:0xa860ff},
-      {id:'gpu',kind:'orbit',name:'위성 레이저',icon:'🛰️',big:true,text:'랩실 GPU를 전부 연결했습니다. 조준점을 따라 하늘에서 태웁니다.',wait:4.2,r:8.5,power:6,fling:28,tint:0x49e6ff}
+      {id:'hole',kind:'hole',name:'졸업 블랙홀',icon:'🌀',big:true,text:'졸업 날짜를 삼킨 그것. 넓게 빨아들인 뒤 터집니다. 동시에 3개.',wait:.9,r:72,power:60,fling:38,tint:0xa860ff},
+      {id:'gpu',kind:'orbit',name:'위성 레이저',icon:'🛰️',big:true,text:'랩실 GPU를 전부 연결했습니다. 조준점을 따라 하늘에서 태웁니다.',wait:4.2,r:25,power:32,fling:32,tint:0x49e6ff}
     ]},
   {id:'prof',name:'교수님',icon:'👓',text:'손은 까딱만 한다. 학점과 조교로 하늘에서 내리꽂는 권력파.',special:'기습 퀴즈',
-    caught:'경비 아저씨에게 잡혔어요 · 교수님, 체통을 지키세요',
     look:{top:0x3b4256,sleeve:0x3b4256,pants:0x2c3140,hair:0x9a9a9e,skin:0xf2cda8,bag:0x6b4a2e,coat:0x3b4256,tie:0xe8571a},wear:{nobag:true,tie:true,glasses:true,coat:true},
     weapons:[
       {id:'chalk',kind:'shot',name:'분필 저격',icon:'🖊️',text:'졸던 학생을 30년간 맞힌 손목. 백발백중 연사.',wait:.085,speed:120,r:2.7,power:1.7,fling:17,tint:0xfff6e0},
@@ -35,8 +32,8 @@ export const roles=[
       {id:'stamp',kind:'drop',name:'F 도장',icon:'🅵',text:'조준한 곳에 F를 찍습니다. 재수강 확정.',wait:.3,r:6.6,power:4,fling:24,tint:0xff4326},
       {id:'pointer',kind:'beam',name:'레이저 포인터',icon:'🔴',text:'“여기 중요합니다.” 가리킨 곳이 잘려 나갑니다.',wait:.05,r:2.6,power:1.4,fling:15,tint:0xff3b2f},
       {id:'lab',kind:'runners',name:'대학원생 소환',icon:'🧑‍🔬',text:'“자네들, 주말에 시간 되지?” 네 명이 달려가 온몸으로 해냅니다.',wait:.5,count:4,r:6.2,power:3.5,fling:24},
-      {id:'rain',kind:'rain',name:'F학점 폭격',icon:'☄️',big:true,text:'상대평가를 폐지했습니다. 전원 F가 쏟아집니다.',wait:1,count:9,spread:17,r:9.5,power:6,fling:34,tint:0xff7a30},
-      {id:'close',kind:'press',name:'폐강 도장',icon:'🟥',big:true,text:'수강 인원 미달. 건물만 한 도장이 떨어져 강의동째 폐강.',wait:3.4,r:25,power:12,fling:38,tint:0xff3b2f}
+      {id:'rain',kind:'rain',name:'F학점 폭격',icon:'☄️',big:true,text:'상대평가를 폐지했습니다. 전원 F가 쏟아집니다.',wait:1,count:22,spread:62,r:22,power:24,fling:36,tint:0xff7a30},
+      {id:'close',kind:'press',name:'폐강 도장',icon:'🟥',big:true,text:'수강 인원 미달. 운동장만 한 도장이 떨어져 단과대째 폐강.',wait:3.4,r:84,power:90,fling:38,tint:0xff3b2f}
     ]}
 ]
 
@@ -66,10 +63,8 @@ export const ruins=['건물 무너진 거 봤어?','그럼 우리 수업은?','�
 export const cries={
   student:['아야!','과제 파일!!','내 아메리카노!','교수님 살려주세요','출석은요?!','으악!','학점보다 아프다','저 신입생이에요!','내 노트북!!','시험 끝났는데!'],
   grad:['드디어 쉰다…','내 데이터!!','산재 되나요?','백업 안 했는데!','이제 집에 가나요'],
-  prof:['내 안경!','자네 학번 뭔가!','F일세!','연구비가…!','조교! 조교!'],
-  guard:['지원 요청!','아이고 허리야','무전기 떨어졌다!']
+  prof:['내 안경!','자네 학번 뭔가!','F일세!','연구비가…!','조교! 조교!']
 }
-export const guardLines=['거기 서!','학생증 봅시다!','뛰지 마세요!','캠퍼스 안에서 뭐 하는 겁니까!','신고 들어왔어요!']
 
 // Missions come one at a time. type is counted by track() in main.js.
 export const missions=[
@@ -81,7 +76,6 @@ export const missions=[
   {type:'combo',n:60,text:'60콤보 달성',peak:true},
   {type:'air',n:8,text:'공중에서 사람 8명 맞히기'},
   {type:'slam',n:2,text:'높이 뛰어올라 내려찍기 두 번'},
-  {type:'guard',n:4,text:'경비원 4명 날리기'},
   {type:'item',n:2,text:'떠 있는 아이템 2개 줍기'},
   {type:'special',n:1,text:'Q 필살기 쓰기'},
   {role:'student',type:'w:bat',n:12,text:'야구배트로 홈런 12개'},
@@ -96,4 +90,7 @@ export const grades=[
   [32,'A+','수석 졸업! 졸업식을 할 건물이 없습니다'],[26,'A','장학금 확정. 줄 학교가 없네요'],[20,'B+','교수님이 이름을 외웠습니다'],[14,'B','무난한 철거였습니다'],
   [9,'C+','재수강하기 애매한 점수'],[5,'C','출석은 했네요'],[2,'D','학사경고 직전입니다'],[0,'F','다음 학기에 또 만나요']
 ]
+// One semester per campus: when everything is down it is rebuilt, up to graduation.
+export const TERMS=8
+export const termName=n=>`${Math.ceil(n/2)}학년 ${n%2?1:2}학기`
 export const gradeOf=n=>grades.find(g=>n>=g[0])

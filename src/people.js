@@ -3,7 +3,7 @@ import * as T from 'three'
 import {block,join} from './fx.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {insidePoly} from './smash.js'
-import {talks,eyes,toRole,ruins,cries,guardLines} from './roles.js'
+import {talks,eyes,toRole,ruins,cries} from './roles.js'
 const {random,sin,cos,PI,floor,hypot,atan2,min,max,abs}=Math
 const rnd=(a,b)=>a+(b-a)*random(),any=a=>a[floor(random()*a.length)]
 const white=0xffffff
@@ -28,8 +28,7 @@ parts.tie=[join([block(.07,.4,.02,0,.03,.163,white),block(.1,.07,.03,0,.26,.163,
 parts.glasses=[join([block(.13,.1,.02,-.085,.2,.186,0x1b1b20),block(.13,.1,.02,.085,.2,.186,0x1b1b20),block(.09,.06,.022,-.085,.2,.188,0xcfe6f2),block(.09,.06,.022,.085,.2,.188,0xcfe6f2),block(.05,.02,.02,0,.21,.186,0x1b1b20)]),[0,1.42,0]]
 parts.tired=[join([block(.09,.03,.02,-.085,.145,.177,0x8f6d78),block(.09,.03,.02,.085,.145,.177,0x8f6d78)]),[0,1.42,0]]
 parts.messy=[join([block(.12,.16,.12,-.12,.48,-.02,white),block(.1,.13,.1,.1,.47,.06,white),block(.13,.1,.12,.04,.48,-.12,white)]),[0,1.42,0]]
-parts.cap=[join([block(.42,.13,.42,0,.43,0,0x1d2c4d),block(.4,.03,.18,0,.375,.25,0x10182b),block(.08,.07,.02,0,.43,.215,0xf6c84c)]),[0,1.42,0]]
-const extras=new Set(['coat','tie','glasses','tired','messy','cap'])
+const extras=new Set(['coat','tie','glasses','tired','messy'])
 function jacketArt(){
   const c=document.createElement('canvas');c.width=1024;c.height=640
   const g=c.getContext('2d'),gold='#c79a3c'
@@ -75,8 +74,8 @@ const skins=[0xffd9b8,0xf6c79f,0xe9b48a],bags=[0x23242a,0x5a6a52,0x374766,0xd8d0
 const panic=['뭐야 뭐야','도망쳐!','이거 실화냐','에타에 올려!','건물이…?!']
 const cheer=['휴강이다!!','종강이다!!','등록금 돌려줘!','와 과제 없다!']
 
-export function people(scene,world,count,guards=8){
-  const N=count+guards+1,mesh={},root=new T.Matrix4(),local=new T.Matrix4(),q=new T.Quaternion(),e=new T.Euler(),v=new T.Vector3(),one=new T.Vector3(1,1,1),c=new T.Color()
+export function people(scene,world,count){
+  const N=count+1,mesh={},root=new T.Matrix4(),local=new T.Matrix4(),q=new T.Quaternion(),e=new T.Euler(),v=new T.Vector3(),one=new T.Vector3(1,1,1),c=new T.Color()
   const material=new T.MeshLambertMaterial({vertexColors:true})
   for(const [k,[geo]] of Object.entries(parts)){
     const m=mesh[k]=new T.InstancedMesh(geo,material,N)
@@ -90,7 +89,7 @@ export function people(scene,world,count,guards=8){
   const blob=new T.InstancedMesh(disc,new T.MeshBasicMaterial({color:0x2a1a24,transparent:true,opacity:.34,depthWrite:false}),N)
   blob.frustumCulled=false;scene.add(blob)
   // Only figures in view are sent to the graphics card, packed from slot 1; slot 0 is the player.
-  const colors={},plain=new Set(['face','cuffL','cuffR','collar','glasses','tired','cap','jacket']),small=new Set(['face','cuffL','cuffR','collar','tie','glasses','tired','messy'])
+  const colors={},plain=new Set(['face','cuffL','cuffR','collar','glasses','tired','jacket']),small=new Set(['face','cuffL','cuffR','collar','tie','glasses','tired','messy'])
   for(const k in mesh){mesh[k].count=1;mesh[k].instanceMatrix.setUsage(T.DynamicDrawUsage);if(!plain.has(k)){colors[k]=new Float32Array(N*3);mesh[k].setColorAt(0,c.set(white));mesh[k].instanceColor.setUsage(T.DynamicDrawUsage)}}
   blob.count=1;blob.instanceMatrix.setUsage(T.DynamicDrawUsage)
   const order=Object.keys(places)
@@ -161,7 +160,7 @@ export function people(scene,world,count,guards=8){
   const students=[]
   // How many people stand in each 9 m square; new arrivals and turnings favour the empty ones.
   const heads=new Map(),area=(x,z)=>floor(x/9)+500*floor(z/9),full=n=>heads.get(area(n.x,n.z))||0
-  function census(){heads.clear();for(const s of students)if(!s.guard){const k=area(s.x,s.z);heads.set(k,(heads.get(k)||0)+1)}}
+  function census(){heads.clear();for(const s of students){const k=area(s.x,s.z);heads.set(k,(heads.get(k)||0)+1)}}
   // The emptiest of a few random spots.
   function quiet(from){
     let best=any(from),least=1e9
@@ -188,12 +187,6 @@ export function people(scene,world,count,guards=8){
       pants:kind==='prof'?0x2c3140:any(pants),hair:kind==='prof'?any([0x9a9a9e,0xc9c9cc,0x4a4543]):any(hairs),skin:any(skins),bag:any(bags)})
     place(s,central.length&&i<count*.16?quiet(central):quiet(usable));students.push(s)
   }
-  // Campus guards wait out of sight until they are called.
-  for(let i=0;i<guards;i++){
-    const s={i:count+1+i,guard:true,kind:'guard',yaw:0,nobag:true,cap:true,tie:true}
-    dress(s.i,{top:0x9db4cf,pants:0x1d2c4d,hair:0x2b2523,skin:0xeec39c,bag:white,tie:0x1d2c4d})
-    place(s);s.state='away';students.push(s)
-  }
   let say=()=>{}
   function knock(s,dx,dz,power,up=.6){
     const d=hypot(dx,dz)||1
@@ -219,7 +212,7 @@ export function people(scene,world,count,guards=8){
     if((gather-=dt)>0)return
     gather=.25
     let near=0;const far=[]
-    for(const s of students){const d=hypot(s.x-px,s.z-pz);if(d<48)near++;else if(d>95&&s.state==='walk'&&!s.guard)far.push(s)}
+    for(const s of students){const d=hypot(s.x-px,s.z-pz);if(d<48)near++;else if(d>95&&s.state==='walk')far.push(s)}
     if(near>=want||!far.length)return
     const spots=usable.filter(i=>{const dx=nodes[i].x-px,dz=nodes[i].z-pz,d=hypot(dx,dz);return d<70&&d>(dx*lx+dz*lz<0?14:42)&&full(nodes[i])<3})
     if(spots.length)for(let k=0;k<2&&far.length;k++)place(far.splice(floor(random()*far.length),1)[0],quiet(spots))
@@ -230,7 +223,7 @@ export function people(scene,world,count,guards=8){
   function apart(dt){
     cells.clear()
     for(const s of students){
-      if(s.state!=='walk'&&s.state!=='flee'&&s.state!=='chase')continue
+      if(s.state!=='walk'&&s.state!=='flee')continue
       const k=spot(s.x,s.z),l=cells.get(k);s.px=s.pz=0
       if(l)l.push(s);else cells.set(k,[s])
     }
@@ -246,49 +239,13 @@ export function people(scene,world,count,guards=8){
       if(!world.blocked(x,s.y+1,z)&&abs(world.groundAt(x,z)-s.y)<.6){s.x=x;s.z=z}
     }
   }
-  // Guards run at the player, slide round what stands in the way and give up on none.
-  let onCatch=()=>{}
-  function chase(s,dt,p){
-    const d=hypot(p.x-s.x,p.z-s.z)
-    if(d>75){post(s,p);return}
-    if((s.shout-=dt)<0){s.shout=rnd(3,8);if(d<30)say(s,any(guardLines))}
-    if(s.slow>0){s.slow-=dt;s.amp=.1;return}
-    const want=atan2(p.x-s.x,p.z-s.z)
-    let dir=want
-    for(const turn of [0,.5,-.5,1,-1,1.6,-1.6,2.3,-2.3]){
-      dir=want+turn*(s.i%2?1:-1)
-      const x=s.x+sin(dir)*1.1,z=s.z+cos(dir)*1.1
-      if(!world.blocked(x,s.y+1,z)&&abs(world.groundAt(x,z)-s.y)<1.2)break
-    }
-    s.yaw=turnTo(s.yaw,dir,dt*9)
-    if(d>.8){s.x+=sin(s.yaw)*s.pace*dt;s.z+=cos(s.yaw)*s.pace*dt}
-    s.phase+=dt*14;s.amp=1;s.y=world.groundAt(s.x,s.z)
-    if(d<1.3&&abs(p.y-s.y)<1.5)onCatch(s)
-  }
-  function post(s,p){
-    const spots=usable.filter(i=>{const d=hypot(nodes[i].x-p.x,nodes[i].z-p.z);return d>24&&d<60})
-    if(!spots.length)return
-    place(s,any(spots));Object.assign(s,{state:'chase',pace:rnd(6,7.6),shout:rnd(0,3),slow:0})
-  }
-  // Sets how many guards are on duty.
-  function police(n,p){
-    let on=0
-    for(const s of students)if(s.guard){
-      if(s.state==='away'){if(on<n){post(s,p);on++}}
-      else if(on<n)on++
-      else if(s.state==='chase'){s.state='away'}
-    }
-  }
   let count9=0,frozen=0
-  function update(dt,px,pz,lx=0,lz=0,py=0,cam){
-    const player={x:px,y:py,z:pz}
+  function update(dt,px,pz,lx=0,lz=0,cam){
     if((count9-=dt)<0){count9=.6;census()}
     frozen=max(0,frozen-dt)
     if(!frozen)apart(dt)
     for(const s of students){
-      if(s.state==='away')continue
       if(frozen&&s.state!=='fly'&&s.state!=='down'){s.amp=.05;s.armL=s.armR=-2.9}
-      else if(s.state==='chase'){s.armL=s.armR=undefined;chase(s,dt,player)}
       else if(s.state==='walk'){
         s.armL=s.armR=undefined
         const n=nodes[s.goal],a=nodes[s.from],l=hypot(n.x-a.x,n.z-a.z)||1
@@ -335,7 +292,7 @@ export function people(scene,world,count,guards=8){
       }else if(s.state==='down'){
         s.t-=dt;s.y=world.floorAt(s.x,s.z,s.y+.5)
         if(s.t<.5){const k=max(0,s.t/.5);s.tx=-PI/2*k;s.drop=1-.82*k}
-        if(s.t<=0){s.tx=0;s.drop=1;s.y=world.groundAt(s.x,s.z);if(s.guard){s.state='chase';continue};s.state='flee';s.t=rnd(3,6);s.dir=atan2(s.x-px,s.z-pz)}
+        if(s.t<=0){s.tx=0;s.drop=1;s.y=world.groundAt(s.x,s.z);s.state='flee';s.t=rnd(3,6);s.dir=atan2(s.x-px,s.z-pz)}
       }
     }
     // Draw those in view. Nobody stands right in front of the lens, and small parts are left off far figures.
@@ -345,7 +302,6 @@ export function people(scene,world,count,guards=8){
     const eye=cam?.position
     if(cam)frustum.setFromProjectionMatrix(clip.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
     for(const s of students){
-      if(s.state==='away')continue
       let d=0
       if(cam){
         d=hypot(s.x-eye.x,s.y+1-eye.y,s.z-eye.z)
@@ -357,5 +313,5 @@ export function people(scene,world,count,guards=8){
   }
   let solo=false
   const frustum=new T.Frustum(),clip=new T.Matrix4(),ball=new T.Sphere()
-  return {students,alone(on){solo=on},get shown(){return mesh.torso.count},spot(p,a,b){const l=usable.filter(i=>{const d=hypot(nodes[i].x-p.x,nodes[i].z-p.z);return d>a&&d<b});return l.length?nodes[any(l)]:null},company,pose,dress,police,freeze(t){frozen=t},get frozen(){return frozen},onCatch(f){onCatch=f},knock,scare,chat,update,reset(){frozen=0;heads.clear();for(const s of students){place(s);s.armL=s.armR=undefined;if(s.guard){s.state='away'}}},onSay(f){say=f},get graph(){return [nodes.length,usable.length]}}
+  return {students,alone(on){solo=on},get shown(){return mesh.torso.count},spot(p,a,b){const l=usable.filter(i=>{const d=hypot(nodes[i].x-p.x,nodes[i].z-p.z);return d>a&&d<b});return l.length?nodes[any(l)]:null},company,pose,dress,freeze(t){frozen=t},get frozen(){return frozen},knock,scare,chat,update,reset(){frozen=0;heads.clear();for(const s of students){place(s);s.armL=s.armR=undefined}},onSay(f){say=f},get graph(){return [nodes.length,usable.length]}}
 }

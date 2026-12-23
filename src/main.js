@@ -6,7 +6,7 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js'
 import {world as makeWorld,lighting,bounds,groundAt,buddha} from './world.js'
 import {effects,sounds,block,join,paint} from './fx.js'
 import {people} from './people.js'
-import {roles,missions,gradeOf} from './roles.js'
+import {roles,missions,gradeOf,TERMS,termName} from './roles.js'
 import {cars as makeCars} from './cars.js'
 const {sin,cos,PI,min,max,hypot,atan2,random,floor,abs}=Math
 const $=s=>document.querySelector(s)
@@ -81,7 +81,7 @@ function boot(){
   const total=campus.buildings.length
   const me={x:21,y:0,z:-7,vy:0,vx:0,vz:0,yaw:0,phase:0,amp:0,jumps:0,ground:true}
   me.y=campus.floorAt(me.x,me.z,60)
-  let yaw=.05,pitch=-.06,running=false,cool=0,swing=1,shake=0,power=0,score=0,hits=0,wrecked=0,wrecks=0,time=0,blessed=-9
+  let yaw=.05,pitch=-.06,running=false,cool=0,swing=1,shake=0,power=0,score=0,hits=0,wrecked=0,razed=0,wrecks=0,time=0,blessed=-9
   const keys=new Set(),stick={x:0,y:0},look=new T.Vector3(),eye=new T.Vector3(),hand=new T.Matrix4()
   const shots=[],feed=[]
 
@@ -207,16 +207,18 @@ function boot(){
   const linger=t=>{if(time-lastSlow>7){lastSlow=time;slowmo=t}}
   // Large collapses are spread over several frames, lowest cells first.
   const queue=[]
-  let cost=.03 // milliseconds one cell takes on this machine
+  let turn1=0,cost=.03 // milliseconds one cell takes on this machine
   function crumble(){
     if(!queue.length)return
-    const full=floor(clamp(4/cost,24,230)),from=performance.now();let budget=full
+    const full=floor(clamp((queue.length>3?6:4)/cost,24,260)),from=performance.now();let budget=full
     while(queue.length&&budget>0){
-      const q=queue[0],part=q.cells.splice(0,budget)
+      // Each waiting building gets a share, so that they come down together.
+      turn1=(turn1+1)%queue.length
+      const q=queue[turn1],part=q.cells.splice(0,min(budget,max(16,floor(full/min(4,queue.length)))))
       budget-=part.length
       const live=part.filter(c=>q.s.occ[c]).length
       gain(q.s,breakCells(q.s,part,q.from,q.push||1.2,true,q.low),live)
-      if(!q.cells.length){queue.shift();if(!queue.some(o=>o.s===q.s))q.s.doom=null}
+      if(!q.cells.length){queue.splice(turn1,1);if(!queue.some(o=>o.s===q.s))q.s.doom=null}
     }
     cost+=((performance.now()-from)/(full-budget)-cost)*.3
     light.refresh()
@@ -267,10 +269,10 @@ function boot(){
     score+=(solid*.32+(cells-solid)*.02)*mult()
     power=min(100,power+solid*.16+(cells-solid)*.02)
     if(s.poly&&!s.fallen&&s.ruin>.7){
-      s.fallen=true;wrecked++
-      if(timed)left+=6
-      toast(s.name+' 철거 완료',`${wrecked} / ${total}동`+(timed?' · +6초':''));track('building');sound.good()
-      if(wrecked===total&&timed)setTimeout(finish,2500)
+      s.fallen=true;wrecked++;razed++
+      if(timed)left+=1
+      toast(s.name+' 철거 완료',`${razed} / ${total}동`+(timed?' · +1초':''));track('building');sound.good()
+      if(razed===total)renew=3.2
     }
   }
   const falling=[],hidden=new Set()
@@ -316,18 +318,18 @@ function boot(){
     strikePeople(x,y,z,w.r+2.5,w.fling)
     // Overlapping blasts share their smoke and sparks.
     heat=min(6,heat*Math.exp(-(time-heatAt)*3)+1);heatAt=time
-    const k=w.r/6.4,few=1/max(1,heat*.6),dim=max(.18,few)
+    const k=min(2.5,w.r/6.4),few=1/max(1,heat*.6),dim=max(.18,few)
     fx.puff(x,y,z,{n:22*k*few,r:1.5*k,size:3.6*k,speed:9*k,life:.6,color:w.tint||0xff7a1c,alpha:.75*dim,hot:true})
     fx.puff(x,y,z,{n:10*few,r:k,size:3*k,speed:5*k,life:.3,color:0xffe6a0,alpha:.9*dim,hot:true})
     fx.puff(x,y,z,{n:30*k*few,r:.6*k,size:.42,speed:19*k**.5,life:1.5,color:w.tint||0xffb040,alpha:1,hot:true,drop:15,up:1.3})
     fx.puff(x,y,z,{n:12*k*few,r:2.5*k,size:5.5*k**.6,speed:4*k,life:2.8,color:0x4d4540,alpha:.5})
     fx.puff(x,y+3,z,{n:5*k*few,r:1.5*k,size:6*k**.6,speed:7*k**.5,life:3.6,color:0x6b625a,alpha:.4,delay:.15})
-    fx.wave(x,y,z,w.r*1.25,w.tint||0xffa048);fx.burn(x,y,z,w.r*.9)
+    fx.wave(x,y,z,w.r*1.25,w.tint||0xffa048);fx.burn(x,y,z,min(15,w.r*.9))
     sound.boom();crowd.scare(x,z,38)
     shake=max(shake,clamp(1.5-hypot(x-me.x,z-me.z)/45,.1,1.2))
     // Standing on your own blast launches you instead of hurting you.
     const d=hypot(me.x-x,me.y+1-y,me.z-z)
-    if(d<w.r+1){me.vy=max(me.vy,11);me.ground=false;me.vx+=(me.x-x)/(d+.5)*9;me.vz+=(me.z-z)/(d+.5)*9}
+    if(d<min(w.r,11)+1){me.vy=max(me.vy,11);me.ground=false;me.vx+=(me.x-x)/(d+.5)*9;me.vz+=(me.z-z)/(d+.5)*9}
   }
   traffic.onBoom((x,y,z)=>{wrecks++;track('car');explode(x,y,z,{r:4.6,power:2.2,fling:18})})
 
@@ -351,6 +353,11 @@ function boot(){
     if(cool>0||charge?.riding||time<(ready[w.id]||0))return
     cool=min(w.wait,.3)*rate;ready[w.id]=time+w.wait*rate;swing=0;source=w.id
     const goal=aim().clone(),cx=me.x,cy=me.y+1.35,cz=me.z
+    // What falls from the sky stays within reach when the aim runs off over open ground.
+    if(w.big){
+      const l=hypot(goal.x-cx,goal.z-cz)
+      if(l>85){goal.x=cx+(goal.x-cx)/l*85;goal.z=cz+(goal.z-cz)/l*85;goal.y=groundAt(goal.x,goal.z)+4}
+    }
     const d=new T.Vector3(goal.x-cx,goal.y-cy,goal.z-cz).normalize()
     me.yaw=atan2(look.x,look.z);me.face=.5
     const hx=cx+d.x*.9,hy=cy+.15,hz=cz+d.z*.9
@@ -381,7 +388,7 @@ function boot(){
       const slot=holes.find(h=>!h.pull)
       if(!slot)return
       const l=min(70,goal.distanceTo(me)||70),x=cx+d.x*l,z=cz+d.z*l
-      slot.pull={x,y:max(cy+d.y*l,groundAt(x,z)+5),z,t:0,step:0,w};sound.warp()
+      slot.pull={x,y:max(cy+d.y*l,groundAt(x,z)+10),z,t:0,step:0,w};sound.warp()
     },
     drop(w,{goal}){
       const y=max(goal.y,groundAt(goal.x,goal.z))
@@ -391,14 +398,14 @@ function boot(){
       for(let i=0;i<w.count;i++){
         const a=i*2.4,l=w.spread*Math.sqrt(i/w.count),x=goal.x+cos(a)*l,z=goal.z+sin(a)*l
         const y=i?groundAt(x,z)+rnd(2,14):max(goal.y,groundAt(x,z))
-        falls.push({mesh:meteorMesh(.62),x,y,z,ox:-look.x*18+rnd(-24,24),oz:-look.z*18+rnd(-18,18),high:120,time:1,t:-i*.09,w,tail:true})
+        falls.push({mesh:meteorMesh(.95),x,y,z,ox:-look.x*18+rnd(-24,24),oz:-look.z*18+rnd(-18,18),high:120,time:1,t:-i*.06,w,tail:true})
       }
       sound.fall();toast('전원 F','이의신청은 받지 않습니다');crowd.scare(goal.x,goal.z,40)
     },
     press(w,{goal}){
       const y=groundAt(goal.x,goal.z)
-      const mesh=pressMesh;mesh.visible=true;mesh.rotation.y=yaw+PI
-      falls.push({mesh,x:goal.x,y,z:goal.z,ox:0,oz:0,high:150,time:.75,t:0,w,keep:.9})
+      const mesh=pressMesh;mesh.visible=true;mesh.scale.setScalar(2);mesh.rotation.y=yaw+PI
+      falls.push({mesh,x:goal.x,y,z:goal.z,ox:0,oz:0,high:210,time:.75,t:0,w,keep:.9})
       sound.fall();toast('폐강','수강 인원이 미달되었습니다');crowd.scare(goal.x,goal.z,45)
     },
     orbit(w,{goal}){
@@ -501,8 +508,8 @@ function boot(){
         if(q.w.big){
           sound.quake();shake=1.3;linger(.4)
           if(q.keep){
-            damage(q.x,q.y+20,q.z,q.w.r*.8,q.w.power,2);fx.wave(q.x,q.y+2,q.z,40,q.w.tint,1.1)
-            for(let a=0;a<20;a++){const X=q.x+cos(a*.314)*19,Z=q.z+sin(a*.314)*19;fx.puff(X,groundAt(X,Z)+1,Z,{n:2,r:2,size:7,speed:6,life:2.6,alpha:.45})}
+            damage(q.x,q.y+20,q.z,q.w.r*.8,q.w.power,2);fx.wave(q.x,q.y+2,q.z,85,q.w.tint,1.2)
+            for(let a=0;a<20;a++){const X=q.x+cos(a*.314)*40,Z=q.z+sin(a*.314)*40;fx.puff(X,groundAt(X,Z)+1,Z,{n:2,r:2,size:7,speed:6,life:2.6,alpha:.45})}
           }
         }
       }
@@ -515,23 +522,23 @@ function boot(){
         damage(n.x,n.y+2,n.z,n.r,n.w.power,10);strikePeople(n.x,n.y+1,n.z,n.r,n.w.fling)
         if(hypot(n.x-buddha.x,n.z-buddha.z)<n.r)bless('부처님은 종강이 없으십니다')
         for(let a=0;a<14;a++){const b=a*.449+n.r,X=n.x+cos(b)*n.r,Z=n.z+sin(b)*n.r;fx.puff(X,groundAt(X,Z)+1,Z,{n:1,r:1,size:5,speed:4,life:1.2,alpha:.4});fx.puff(X,groundAt(X,Z)+1,Z,{n:1,r:1,size:1.6,speed:5,life:.6,color:n.w.tint,alpha:1,hot:true})}
-        if(n.r>=n.w.r){crowd.scare(n.x,n.z,90,true);nova=null}
+        if(n.r>=n.w.r){crowd.scare(n.x,n.z,150,true);nova=null}
       }
     }
     pillar.visible=!!orbit
     if(orbit){
-      const o=orbit,g=aim(),dx=g.x-o.x,dz=g.z-o.z,l=hypot(dx,dz)||1,m=min(l,34*dt);o.t+=dt;o.step+=dt
+      const o=orbit,g=aim(),dx=g.x-o.x,dz=g.z-o.z,l=hypot(dx,dz)||1,m=min(l,60*dt);o.t+=dt;o.step+=dt
       o.x+=dx/l*m;o.z+=dz/l*m;o.y=groundAt(o.x,o.z)
       const k=min(1,o.t*4)*min(1,max(0,3.4-o.t)*4)*(.88+random()*.24)
-      pillar.position.set(o.x,o.y+170,o.z);pillarCore.scale.set(1.5*k,1.5*k,170);pillarHalo.scale.set(4.4*k,4.4*k,170)
-      fx.puff(o.x,o.y+1,o.z,{n:5,r:3,size:2.2,speed:13,life:.6,color:o.w.tint,alpha:.9,hot:true,drop:10})
+      pillar.position.set(o.x,o.y+170,o.z);pillarCore.scale.set(3.6*k,3.6*k,170);pillarHalo.scale.set(10*k,10*k,170)
+      fx.puff(o.x,o.y+1,o.z,{n:6,r:8,size:3,speed:18,life:.6,color:o.w.tint,alpha:.9,hot:true,drop:10})
       shake=max(shake,clamp(.7-hypot(o.x-me.x,o.z-me.z)/160,.15,.6))
       if(o.step>.1){
         o.step=0;source=o.w.id
-        for(const h of [2,11,20,29])damage(o.x,o.y+h,o.z,o.w.r,o.w.power*.6,6)
+        for(const h of [4,26])damage(o.x,o.y+h,o.z,o.w.r,o.w.power*.5,6)
         strikePeople(o.x,o.y+1,o.z,o.w.r+1.5,o.w.fling)
-        fx.burn(o.x,o.y,o.z,4);fx.puff(o.x,o.y+1,o.z,{n:2,r:3,size:5,speed:5,life:1.8,color:0x4d4540,alpha:.45})
-        if(random()<.4)fx.wave(o.x,o.y+1,o.z,12,o.w.tint,.4)
+        fx.burn(o.x,o.y,o.z,10);fx.puff(o.x,o.y+1,o.z,{n:2,r:3,size:5,speed:5,life:1.8,color:0x4d4540,alpha:.45})
+        if(random()<.4)fx.wave(o.x,o.y+1,o.z,26,o.w.tint,.4)
         if(hypot(o.x-buddha.x,o.z-buddha.z)<o.w.r+2)bless('위성도 비켜 갔습니다')
         sound.boom()
       }
@@ -540,28 +547,28 @@ function boot(){
   }
   function swallow(slot,dt){
     const {g:hole,disk,pull:p}=slot;p.t+=dt;p.step+=dt;source=p.w.id
-    const size=min(1,p.t*2)*(3.1+.3*sin(p.t*17))*(p.t>2.7?max(.05,(3.1-p.t)/.4):1)
+    const size=min(1,p.t*2)*(6+.5*sin(p.t*17))*(p.t>2.7?max(.05,(3.1-p.t)/.4):1)
     hole.visible=true;hole.position.set(p.x,p.y,p.z);hole.scale.setScalar(size);disk.rotation.z+=dt*7;hole.rotation.y+=dt*.8
-    const R=p.w.r*1.9,drag=(s,h)=>{
+    const R=p.w.r*1.3,drag=(s,h)=>{
       const dx=p.x-s.x,dy=p.y-s.y-h,dz=p.z-s.z,l=hypot(dx,dy,dz)
       if(l>R)return
       if(s.state!=='fly')Object.assign(s,{armL:undefined,armR:undefined,state:'fly',vx:0,vy:3,vz:0,t:0,spin:rnd(4,9),roll:rnd(-4,4),bounced:false,drop:1,sx:rnd(-4,4),sz:rnd(-4,4)}),s.y+=.2,struck(1,s)
       const f=(1.3-l/R)*62*dt,k=max(0,1-dt*2.2)
       s.vx=s.vx*k+dx/(l+.5)*f-dz/(l+1)*f*.5;s.vz=s.vz*k+dz/(l+.5)*f+dx/(l+1)*f*.5;s.vy=s.vy*k+(dy/(l+.5)*f+20*dt)
     }
-    for(const s of crowd.students)if(s.state!=='away')drag(s,.9)
+    for(const s of crowd.students)drag(s,.9)
     for(const c of traffic.list)if(c.state!=='gone')drag(c,.7)
     for(let i=0;i<4;i++){
       // Sparks start on a circle and stream inwards.
-      const a=random()*6.3,r=rnd(10,28),x=p.x+cos(a)*r,z=p.z+sin(a)*r
-      fx.puff(p.x+cos(a)*4.5,p.y+rnd(-1,1),p.z+sin(a)*4.5,{n:1,r:.2,size:.9,speed:1,life:.35,color:0xb070ff,alpha:1,hot:true})
+      const a=random()*6.3,r=rnd(16,60),x=p.x+cos(a)*r,z=p.z+sin(a)*r
+      fx.puff(p.x+cos(a)*9,p.y+rnd(-1,1),p.z+sin(a)*9,{n:1,r:.2,size:.9,speed:1,life:.35,color:0xb070ff,alpha:1,hot:true})
       fx.puff(x,max(p.y+rnd(-6,6),groundAt(x,z)+.5),z,{n:1,r:.3,size:1.8,speed:1,life:.7,color:0x8f7fa8,alpha:.35})
     }
     shake=max(shake,clamp(.6-hypot(p.x-me.x,p.z-me.z)/110,.12,.55))
-    if(p.step>.18&&p.t<2.7){p.step=0;if(damage(p.x,p.y,p.z,min(p.w.r*.85,3+p.t*6),2.2,-7)&&random()<.6)sound.crack()}
+    if(p.step>.18&&p.t<2.7){p.step=0;if(damage(p.x,p.y,p.z,min(p.w.r*.8,3+p.t*21),9,-7)&&random()<.6)sound.crack()}
     if(p.t>=3.1){
       slot.pull=null;hole.visible=false
-      explode(p.x,p.y,p.z,p.w);fx.wave(p.x,p.y,p.z,34,0xc090ff,.9);sound.quake();linger(.4);shake=1.3
+      explode(p.x,p.y,p.z,p.w);fx.wave(p.x,p.y,p.z,70,0xc090ff,1);sound.quake();linger(.4);shake=1.3
     }
   }
   function flyShots(dt){
@@ -591,7 +598,7 @@ function boot(){
             if(wall){s.vx*=-.4;s.vz*=-.4;s.vy*=.6;if(kind==='bounce')s.vy=9;break}
             p.set(x,g+.3,z);s.vy=kind==='bounce'?10:abs(s.vy)*.42;s.vx*=.75;s.vz*=.75;break
           }
-        }else if(wall||(!s.run&&y<g)||traffic.list.some(c=>c.state!=='gone'&&hypot(c.x-x,c.y+.7-y,c.z-z)<1.9)||(!s.run&&crowd.students.some(c=>c.state!=='away'&&abs(c.x-x)<.6&&abs(c.z-z)<.6&&y>c.y&&y<c.y+1.8)))done=true
+        }else if(wall||(!s.run&&y<g)||traffic.list.some(c=>c.state!=='gone'&&hypot(c.x-x,c.y+.7-y,c.z-z)<1.9)||(!s.run&&crowd.students.some(c=>abs(c.x-x)<.6&&abs(c.z-z)<.6&&y>c.y&&y<c.y+1.8)))done=true
         p.set(x,y,z)
       }
       if(s.run){
@@ -604,7 +611,7 @@ function boot(){
         if(kind==='shot'){if(random()<.6)fx.puff(p.x,p.y,p.z,{n:1,r:.05,size:.5,speed:.3,life:.16,color:s.w.tint,alpha:.8,hot:true})}
         else{
           if(random()<.5)fx.puff(p.x,p.y,p.z,{n:1,r:.1,size:1,speed:.5,life:.7,color:0xe8e0d4,alpha:.4})
-          fx.puff(p.x,p.y,p.z,{n:1,r:.1,size:.9,speed:.8,life:.18,color:s.w.tint||0xff9030,alpha:1,hot:true})
+          if(!s.w.big||random()<.35)fx.puff(p.x,p.y,p.z,{n:1,r:.1,size:s.w.big?.7:.9,speed:.8,life:.18,color:s.w.tint||0xff9030,alpha:s.w.big?.6:1,hot:true})
         }
         if(s.t>4)done=true
       }
@@ -669,11 +676,12 @@ function boot(){
     }
   }
 
-  // --- the game: combo, missions, guards, items, clock ---
+  // --- the game: combo, missions, items, clock ---
   const LENGTH=300
-  let left=LENGTH,timed=true,over=false,combo=0,comboTime=0,best=0,caught=0,boost=0,source='',stars=0,grace=0,begun=false
+  let left=LENGTH,timed=true,over=false,combo=0,comboTime=0,best=0,boost=0,source='',begun=false
   let mission=null,progress=0,done=0
-  const standing=s=>s.state!=='fly'&&s.state!=='away'
+  let term=1,renew=0;const works=[]
+  const standing=s=>s.state!=='fly'
   const mult=()=>1+min(4,floor(combo/20)*.5)
   function bump(n){combo+=n;comboTime=3.2;best=max(best,combo);track('combo',combo)}
   function struck(n,s){
@@ -681,7 +689,6 @@ function boot(){
     if(s){
       track('people',n);track('w:'+source,n)
       if(!me.ground&&me.jumps>1)track('air',n)
-      if(s.guard){track('guard',n);score+=2*mult()}
       if(random()<.25)cry(source,s)
     }
   }
@@ -689,13 +696,13 @@ function boot(){
     if(!mission||over||mission.type!==type)return
     progress=mission.peak?max(progress,n):progress+n
     if(progress<mission.n)return
-    done++;const bonus=timed?'+20초 · 게이지 +40%':'게이지 +40%'
-    if(timed)left+=20
+    done++;const bonus=timed?'+10초 · 게이지 +40%':'게이지 +40%'
+    if(timed)left+=10
     power=min(100,power+40);score+=20*mult();sound.good();toast('미션 완료',bonus)
     nextMission()
   }
   function nextMission(){
-    const last=mission,list=missions.filter(m=>m!==last&&(!m.role||m.role===role.id)&&!(m.type==='building'&&total-wrecked<m.n))
+    const last=mission,list=missions.filter(m=>m!==last&&(!m.role||m.role===role.id)&&!(m.type==='building'&&total-razed<m.n))
     mission=last?list[floor(random()*list.length)]:missions[0];progress=0
   }
   // Short words that pop out of the world.
@@ -718,7 +725,7 @@ function boot(){
     }
   }
   // Things to pick up.
-  const goods=[['🍱','학식 +15초',()=>{if(timed)left+=15;else power=min(100,power+30)}],['☕','커피 · 7초 동안 연사 두 배',()=>boost=max(boost,7)],['🔋','게이지 +50%',()=>power=min(100,power+50)]]
+  const goods=[['🍱','학식 +10초',()=>{if(timed)left+=10;else power=min(100,power+30)}],['☕','커피 · 7초 동안 연사 두 배',()=>boost=max(boost,7)],['🔋','게이지 +50%',()=>power=min(100,power+50)]]
   const items=[0,1,2,3,4].map(i=>{
     const c=document.createElement('canvas');c.width=c.height=128
     const g=c.getContext('2d'),good=goods[i%3];g.fillStyle='#fff8ea';g.strokeStyle='#e8571a';g.lineWidth=8;g.beginPath();g.arc(64,64,56,0,7);g.fill();g.stroke()
@@ -744,26 +751,36 @@ function boot(){
       }
     }
   }
-  crowd.onCatch(s=>{
-    if(time<grace||over)return
-    grace=time+6;caught++;combo=0;s.slow=3.5
-    const dx=me.x-s.x,dz=me.z-s.z,l=hypot(dx,dz)||1
-    me.vx=dx/l*14;me.vz=dz/l*14;me.vy=7;me.ground=false;me.jumps=me.style=1;me.air=0;shake=max(shake,.7)
-    if(timed)left=max(1,left-5)
-    sound.whistle();sound.punch();toast(role.caught,timed?'-5초 · 콤보 초기화':'콤보 초기화')
-  })
-  let watch=0,lastTick=99
+  // The next semester: the campus is rebuilt one structure at a time under another sky.
+  function nextTerm(){
+    if(timed&&term===TERMS){finish();return}
+    term++;razed=0
+    if(timed)left+=30
+    power=min(100,power+50);light.mood(term-1);sound.bell()
+    toast(termName(term)+' 개강','캠퍼스를 다시 지었습니다'+(timed?' · +30초':''))
+    works.push(...campus.structures.filter(s=>s.ruin>0||s.dead||s.saved.length).sort((a,b)=>hypot(a.box.min.x-me.x,a.box.min.z-me.z)-hypot(b.box.min.x-me.x,b.box.min.z-me.z)))
+    for(const t of campus.trees)if(t.down)stand(t)
+    falling.length=0;fx.clear()
+  }
+  const stand=t=>{t.down=false;t.mesh.setMatrixAt(t.i,t.home);t.mesh.instanceMatrix.needsUpdate=true}
+  function rebuild(){
+    const s=works.shift();if(!s)return
+    for(let i=queue.length-1;i>=0;i--)if(queue[i].s===s)queue.splice(i,1)
+    s.doom=null;settling.delete(s);s.restore();light.refresh()
+    if(!s.poly)return
+    const b=s.box
+    for(let i=0;i<6;i++)fx.puff(rnd(b.min.x,b.max.x),b.min.y+3,rnd(b.min.z,b.max.z),{n:2,r:2,size:6,speed:4,life:1.1,alpha:.4})
+    sound.punch()
+    // Whoever stands where a building returns ends up on its roof.
+    if(!free(me.x,me.y,me.z)){me.y=campus.floorAt(me.x,me.z,90);me.vy=4;me.ground=false;me.jumps=me.style=1;me.air=0}
+  }
+  let lastTick=99
   function rules(dt){
     if((comboTime-=dt)<0)combo=0
     if(boost>0){boost-=dt;fx.puff(me.x,me.y+.5,me.z,{n:1,r:.4,size:.5,speed:2,life:.5,color:0xc8ff3d,alpha:.9,hot:true})}
-    gather(dt)
-    if((watch-=dt)<0){
-      watch=.5
-      const n=min(5,floor(wrecked/3)+(hits>=12)+(hits>=80))
-      if(n>stars){sound.whistle();toast('경비 출동 '+'★'.repeat(n),'잡히면 시간을 뺏깁니다')}
-      stars=n;crowd.police(touch?n:Math.ceil(n*1.6),me)
-    }
-    if(!timed)return
+    gather(dt);rebuild()
+    if(renew>0&&(renew-=dt)<=0)nextTerm()
+    if(!timed||renew>0)return
     const was=left;left-=dt
     if(was>60&&left<=60)toast('1분 남았습니다','종강이 코앞이에요')
     if(left<10&&Math.ceil(left)!==lastTick){lastTick=Math.ceil(left);sound.tick()}
@@ -774,12 +791,11 @@ function boot(){
     if(over)return
     over=true;running=false;firing=false;keys.clear();document.body.classList.remove('playing')
     if(document.pointerLockElement)document.exitPointerLock()
-    const [,g,line]=gradeOf(wrecked),old=store[role.id],record=wrecked>0&&(!old||wrecked>old.n||(wrecked===old.n&&score>old.score))
+    const graduate=wrecked>=total*TERMS,[,g,basic]=gradeOf(wrecked),line=graduate?'8학기 조기 졸업! 총장님이 울면서 졸업장을 주셨습니다':term>1?`${termName(term)}까지 다녔습니다. 재건축만 ${term-1}번`:basic,old=store[role.id],record=wrecked>0&&(!old||wrecked>old.n||(wrecked===old.n&&score>old.score))
     if(record){store[role.id]={n:wrecked,score};try{localStorage.setItem('dongguk-smash',JSON.stringify(store))}catch{}}
     $('#grade').textContent=g;$('#grade-line').textContent=line
     $('#card-role').textContent=role.icon+' '+role.name+(record?' · 최고 기록':'')
-    $('#card').innerHTML=[['철거한 건물',wrecked+' / '+total],['피해액',money(score)],['때린 횟수',hits+'번'],['최고 콤보',best],['끝낸 미션',done+'개'],['경비원에게 잡힘',caught+'번']].map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('')
-    $('#on').hidden=wrecked===total
+    $('#card').innerHTML=[['다닌 학기',termName(term)],['철거한 건물',wrecked+'동'],['피해액',money(score)],['때린 횟수',hits+'번'],['최고 콤보',best],['끝낸 미션',done+'개']].map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('')
     $('#result').hidden=false;sound.bell();records()
   }
   const money=s=>s<1e4?s.toFixed(1)+'억 원':(s/1e4).toFixed(2)+'조 원'
@@ -947,8 +963,7 @@ function boot(){
     const path=p=>{ctx.beginPath();p.forEach(([x,z])=>ctx.lineTo(x,z));ctx.closePath()}
     path(campus.border);ctx.fillStyle='#f3e7cf';ctx.fill()
     for(const s of campus.buildings){path(s.poly);const k=min(1,s.ruin/.7);ctx.fillStyle=k>=1?'#c9bda9':`rgb(${70+165*k},${84+20*k},${100-60*k})`;ctx.fill()}
-    ctx.fillStyle='#e8571a';for(const s of crowd.students)if(!s.guard)ctx.fillRect(s.x-1,s.z-1,2.4,2.4)
-    for(const s of crowd.students)if(s.guard&&s.state!=='away'){ctx.fillStyle=floor(time*4)%2?'#d01818':'#1d4fd0';ctx.fillRect(s.x-3,s.z-3,6,6)}
+    ctx.fillStyle='#e8571a';for(const s of crowd.students)ctx.fillRect(s.x-1,s.z-1,2.4,2.4)
     ctx.fillStyle='#12a150';for(const it of items)if(it.o.visible){ctx.beginPath();ctx.arc(it.o.position.x,it.o.position.z,4,0,7);ctx.fill()}
     ctx.fillStyle='#2c6fb3';for(const c of traffic.list)if(c.state!=='gone')ctx.fillRect(c.x-2,c.z-2,4,4)
     ctx.setTransform(1,0,0,1,160,160);ctx.beginPath();ctx.moveTo(0,-13);ctx.lineTo(9,10);ctx.lineTo(0,5);ctx.lineTo(-9,10);ctx.closePath()
@@ -962,10 +977,9 @@ function boot(){
     const sec=max(0,Math.ceil(left));$('#clock').textContent=timed?floor(sec/60)+':'+String(sec%60).padStart(2,'0'):'자유';$('#clock').classList.toggle('late',timed&&left<30)
     $('#now').textContent=gradeOf(wrecked)[1]
     $('#combo').hidden=combo<5;$('#combo b').textContent=combo;$('#combo span').textContent='콤보 · 점수 ×'+mult()
-    $('#stars').textContent='★'.repeat(stars)+'☆'.repeat(5-stars)
     if(mission){$('#mission b').textContent=mission.text;$('#mission small').textContent=`${min(progress,mission.n)} / ${mission.n}`;$('#mission i').style.width=min(100,progress/mission.n*100)+'%'}
     ;[...$('#slots').children].forEach((b,i)=>{const w=weapons[i];if(w.wait>.4)b.lastChild.style.height=clamp(((ready[w.id]||0)-time)/w.wait,0,1)*100+'%'})
-    $('#wrecked').textContent=wrecked+' / '+total
+    $('#wrecked').textContent=razed+' / '+total;$('#term').textContent=termName(term)
     $('#hits').textContent=hits+'번'
     $('#gauge i').style.width=power+'%'
     $('#special').classList.toggle('ready',power>=100)
@@ -1068,7 +1082,8 @@ function boot(){
   $('#reset').onclick=begin
   function restore(){
     for(const s of campus.structures)s.restore()
-    for(const t of campus.trees)if(t.down){t.down=false;t.mesh.setMatrixAt(t.i,t.home);t.mesh.instanceMatrix.needsUpdate=true}
+    for(const t of campus.trees)if(t.down)stand(t)
+    term=1;razed=renew=works.length=0;light.mood(0)
     falling.length=0;settling.clear();queue.length=0;fx.clear();crowd.reset();traffic.reset()
     for(const s of shots.splice(0))scene.remove(s.mesh)
     for(const q of falls.splice(0))if(q.mesh===pressMesh)pressMesh.visible=false;else scene.remove(q.mesh)
@@ -1076,7 +1091,7 @@ function boot(){
     orbit=nova=null;pillar.visible=false;for(const s of campus.structures)s.doom=null
     for(const k in ready)delete ready[k]
     for(const it of items){it.o.visible=false;it.wait=rnd(1,6)}
-    left=LENGTH;timed=true;combo=best=caught=boost=stars=done=grace=0;lastTick=99
+    left=LENGTH;timed=true;combo=best=boost=done=0;lastTick=99
     for(const h of holes){h.pull=null;h.g.visible=false}
     beam.visible=false;slowmo=cool=0
     charge=null;elephant.visible=false
@@ -1129,7 +1144,7 @@ function boot(){
     if(firing&&cool<=0){me.left=!me.left;attack()}
     move(dt);flyShots(dt);wonders(dt);stampede(dt);settle(dt);crumble();timber(dt);rules(dt)
     traffic.update(dt,me,crowd.students,(s,x,z)=>crowd.knock(s,x,z,9))
-    crowd.company(dt,me.x,me.z,sin(yaw),cos(yaw),touch?18:38);crowd.update(dt,me.x,me.z,sin(yaw),cos(yaw),me.y,camera);fx.update(dt,renderer.domElement.height*.8)
+    crowd.company(dt,me.x,me.z,sin(yaw),cos(yaw),touch?18:38);crowd.update(dt,me.x,me.z,sin(yaw),cos(yaw),camera);fx.update(dt,renderer.domElement.height*.8)
   }
   function frame(now){
     requestAnimationFrame(frame)
@@ -1178,5 +1193,5 @@ function boot(){
   $('#go').disabled=false;sheet(true)
   window.smash={scene,camera,fx,light,me,campus,crowd,traffic,damage,explode,settle,step,attack,choose,jump,special,roles,setRole,items,finish,begin,restore,renderer,get weapons(){return weapons},
     set(o){if('yaw' in o)yaw=o.yaw;if('pitch' in o)pitch=o.pitch;if('power' in o)power=o.power;if('left' in o)left=o.left},
-    get stats(){return {role:role.id,left,combo,best,stars,caught,mission:mission?.text,progress,done,queue:queue.length,yaw,pitch,locked,refused,firing,score,hits,wrecked,wrecks,power,fps,level,shown:crowd.shown,ratio:renderer.getPixelRatio(),calls:renderer.info.render.calls,triangles:renderer.info.render.triangles}}}
+    get stats(){return {role:role.id,term,razed,cells:queue.reduce((a,q)=>a+q.cells.length,0),left,combo,best,mission:mission?.text,progress,done,queue:queue.length,yaw,pitch,locked,refused,firing,score,hits,wrecked,wrecks,power,fps,level,shown:crowd.shown,ratio:renderer.getPixelRatio(),calls:renderer.info.render.calls,triangles:renderer.info.render.triangles}}}
 }
