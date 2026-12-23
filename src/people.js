@@ -74,7 +74,8 @@ const skins=[0xffd9b8,0xf6c79f,0xe9b48a],bags=[0x23242a,0x5a6a52,0x374766,0xd8d0
 const panic=['뭐야 뭐야','도망쳐!','이거 실화냐','에타에 올려!','건물이…?!']
 const cheer=['휴강이다!!','종강이다!!','등록금 돌려줘!','와 과제 없다!']
 
-export function people(scene,world,count){
+// above: seen from high up without perspective, as in the diorama view.
+export function people(scene,world,count,above=false){
   const N=count+1,mesh={},root=new T.Matrix4(),local=new T.Matrix4(),q=new T.Quaternion(),e=new T.Euler(),v=new T.Vector3(),one=new T.Vector3(1,1,1),c=new T.Color()
   const material=new T.MeshLambertMaterial({vertexColors:true})
   for(const [k,[geo]] of Object.entries(parts)){
@@ -130,7 +131,19 @@ export function people(scene,world,count){
   }
   // A walking graph from the diorama's mapped routes.
   const nodes=[],bucket=new Map(),key=(x,z)=>floor(x/4)+1000*floor(z/4)
-  for(const {points,kind} of world.routes){
+  // The map leaves out the paths of the plaza, the pavement around it and the front of the old hall.
+  const line=(...p)=>{
+    const points=[]
+    for(let i=1;i<p.length;i++){const [a,b]=p[i-1],[c,d]=p[i],n=max(1,Math.round(hypot(c-a,d-b)/5));for(let k=i>1?1:0;k<=n;k++)points.push([a+(c-a)*k/n,0,b+(d-b)*k/n])}
+    return {kind:'walk',points}
+  }
+  const more=[line([-17,-38],[13,-41],[43,-38],[45,-8],[43,22],[13,24],[-17,22],[-19,-8],[-17,-38]),line([-36,28],[-17,27],[13,28],[43,27],[72,28]),line([-17,22],[-17,27]),line([43,22],[43,27]),line([-32,-1],[-19,-1])]
+  for(let i=0;i<8;i++){
+    const a=i*PI/4,at=(r,d=0)=>[13+cos(a)*r-sin(a)*d,-8+sin(a)*r+cos(a)*d]
+    if(i%4===2)for(const k of [-1,1])more.push(line(at(8),at(18,9.6*k),at(32,5*k)))
+    else more.push(line(at(8),at(i%2?41:31)))
+  }
+  for(const {points,kind} of [...world.routes,...more]){
     if(kind==='road')continue
     let prev=-1
     for(let i=0;i<points.length;i++){
@@ -146,6 +159,24 @@ export function people(scene,world,count){
     for(let i=-1;i<2;i++)for(let k=-1;k<2;k++)for(const m of bucket.get(key(a.x,a.z)+i+1000*k)??[])
       if(m!==n&&!a.to.includes(m)&&hypot(nodes[m].x-a.x,nodes[m].z-a.z)<3)a.to.push(m)
   })
+  // Loose ends are joined to the next path, so that nobody paces up and down a short piece.
+  const clear=(a,b)=>{
+    const n=Math.ceil(hypot(a.x-b.x,a.z-b.z));let y=world.groundAt(a.x,a.z)
+    for(let k=1;k<=n;k++){
+      const x=a.x+(b.x-a.x)*k/n,z=a.z+(b.z-a.z)*k/n,g=world.groundAt(x,z)
+      if(abs(g-y)>.7||world.blocked(x,g+1,z))return false
+      y=g
+    }
+    return true
+  }
+  {
+    const part=nodes.map(()=>-1),mark=(n,id)=>{const l=[n];while(l.length){const i=l.pop();if(part[i]===id)continue;part[i]=id;l.push(...nodes[i].to)}}
+    nodes.forEach((a,n)=>{if(part[n]<0)mark(n,n)})
+    for(let n=0;n<nodes.length;n++)if(nodes[n].to.length<2){
+      const a=nodes[n],near=nodes.map((b,m)=>[hypot(b.x-a.x,b.z-a.z),m]).filter(([d,m])=>d<24&&part[m]!==part[n]).sort((u,v)=>u[0]-v[0]).slice(0,12).find(([,m])=>clear(a,nodes[m]))
+      if(near){a.to.push(near[1]);nodes[near[1]].to.push(n);mark(near[1],part[n])}
+    }
+  }
   // The open plaza has no mapped walks, so give it two rings to stroll around.
   {
     const first=nodes.length,n=12
@@ -158,9 +189,10 @@ export function people(scene,world,count){
   }
   const usable=nodes.map((n,i)=>i).filter(i=>nodes[i].to.length&&insidePoly(nodes[i].x,nodes[i].z,world.border)&&!world.blocked(nodes[i].x,world.groundAt(nodes[i].x,nodes[i].z)+1,nodes[i].z))
   const students=[]
+  let out=students // those who are out and about
   // How many people stand in each 9 m square; new arrivals and turnings favour the empty ones.
   const heads=new Map(),area=(x,z)=>floor(x/9)+500*floor(z/9),full=n=>heads.get(area(n.x,n.z))||0
-  function census(){heads.clear();for(const s of students){const k=area(s.x,s.z);heads.set(k,(heads.get(k)||0)+1)}}
+  function census(){heads.clear();for(const s of out){const k=area(s.x,s.z);heads.set(k,(heads.get(k)||0)+1)}}
   // The emptiest of a few random spots.
   function quiet(from){
     let best=any(from),least=1e9
@@ -187,6 +219,7 @@ export function people(scene,world,count){
       pants:kind==='prof'?0x2c3140:any(pants),hair:kind==='prof'?any([0x9a9a9e,0xc9c9cc,0x4a4543]):any(hairs),skin:any(skins),bag:any(bags)})
     place(s,central.length&&i<count*.16?quiet(central):quiet(usable));students.push(s)
   }
+  if(above)students.sort(()=>random()-.5) // so that the few of the night are not all in the plaza
   let say=()=>{}
   function knock(s,dx,dz,power,up=.6){
     const d=hypot(dx,dz)||1
@@ -222,7 +255,7 @@ export function people(scene,world,count){
   const cells=new Map(),GAP=1.5,spot=(x,z)=>floor(x/GAP)+4000*floor(z/GAP)
   function apart(dt){
     cells.clear()
-    for(const s of students){
+    for(const s of out){
       if(s.state!=='walk'&&s.state!=='flee')continue
       const k=spot(s.x,s.z),l=cells.get(k);s.px=s.pz=0
       if(l)l.push(s);else cells.set(k,[s])
@@ -244,7 +277,7 @@ export function people(scene,world,count){
     if((count9-=dt)<0){count9=.6;census()}
     frozen=max(0,frozen-dt)
     if(!frozen)apart(dt)
-    for(const s of students){
+    for(const s of out){
       if(frozen&&s.state!=='fly'&&s.state!=='down'){s.amp=.05;s.armL=s.armR=-2.9}
       else if(s.state==='walk'){
         s.armL=s.armR=undefined
@@ -301,17 +334,17 @@ export function people(scene,world,count){
     if(solo)return
     const eye=cam?.position
     if(cam)frustum.setFromProjectionMatrix(clip.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
-    for(const s of students){
+    for(const s of out){
       let d=0
       if(cam){
         d=hypot(s.x-eye.x,s.y+1-eye.y,s.z-eye.z)
-        if(d<1.9||d>300||!frustum.intersectsSphere(ball.set(v.set(s.x,s.y+1,s.z),1.8)))continue
+        if((!above&&(d<1.9||d>300))||!frustum.intersectsSphere(ball.set(v.set(s.x,s.y+1,s.z),1.8)))continue
       }
-      pose(s.i,s,null,d>48)
+      pose(s.i,s,null,above?tiny:d>48)
     }
     for(const m of [...Object.values(mesh),blob])for(const [a,w] of [[m.instanceMatrix,16],[m.instanceColor,3]])if(a){a.clearUpdateRanges();a.addUpdateRange(0,m.count*w);a.needsUpdate=true}
   }
-  let solo=false
+  let solo=false,tiny=false
   const frustum=new T.Frustum(),clip=new T.Matrix4(),ball=new T.Sphere()
-  return {students,alone(on){solo=on},get shown(){return mesh.torso.count},spot(p,a,b){const l=usable.filter(i=>{const d=hypot(nodes[i].x-p.x,nodes[i].z-p.z);return d>a&&d<b});return l.length?nodes[any(l)]:null},company,pose,dress,freeze(t){frozen=t},get frozen(){return frozen},knock,scare,chat,update,reset(){frozen=0;heads.clear();for(const s of students){place(s);s.armL=s.armR=undefined}},onSay(f){say=f},get graph(){return [nodes.length,usable.length]}}
+  return {students,limit(n,scale=1,far=false){out=students.slice(0,n);one.setScalar(scale);tiny=far},alone(on){solo=on},get shown(){return mesh.torso.count},spot(p,a,b){const l=usable.filter(i=>{const d=hypot(nodes[i].x-p.x,nodes[i].z-p.z);return d>a&&d<b});return l.length?nodes[any(l)]:null},company,pose,dress,freeze(t){frozen=t},get frozen(){return frozen},knock,scare,chat,update,reset(){frozen=0;heads.clear();for(const s of students){place(s);s.armL=s.armR=undefined}},onSay(f){say=f},get graph(){return [nodes.length,usable.length,nodes.filter(n=>n.to.length<2).length]}}
 }

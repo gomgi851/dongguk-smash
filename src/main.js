@@ -1055,7 +1055,7 @@ function boot(){
     open=on;$('#pick').hidden=!on;firing=false
     if(on){if(document.pointerLockElement)document.exitPointerLock()}else if(running)lock()
   }
-  const tour=makeTour({renderer,canvas,resize})
+  const tour=makeTour({renderer,canvas,resize,campus})
   tourOpen=()=>{
     start.hidden=true;$('#tour').hidden=false;$('#building').hidden=tour.ready
     // Let the notice show before the diorama is built.

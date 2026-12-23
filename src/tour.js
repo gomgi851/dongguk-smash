@@ -4,17 +4,21 @@ import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {campus} from 'original:model.js'
 import {lighting} from 'original:light.js'
+import {people} from './people.js'
+// How busy the campus is, by hour: a few night owls, a rush before classes, a full noon.
+const PEOPLE=900,busy=[[0,.07],[1.5,.035],[4.5,.025],[6,.07],[7.5,.25],[8.8,.8],[10,.85],[12.3,1],[13.5,.9],[16,.92],[18,.8],[19.5,.45],[21.5,.25],[23,.12],[24,.07]]
+const share=h=>{const i=busy.findIndex(b=>b[0]>h),[a,p]=busy[i-1],[b,q]=busy[i];return p+(q-p)*(h-a)/(b-a)}
 const {PI,sin,cos,max,min,atan2,floor}=Math,$=s=>document.querySelector(s)
 // name, target, width of view in metres, direction and height of the eye in degrees
 const views=[['전경',50,2,-2,970,146,36],['팔정도',13,18,5,178,166,38],['코끼리상',13,16.9,-26,26,56,27],['부처님상',13,20,10,25,180,14],
   ['명진관',13,23,51,112,163,22],['만해광장',-96,3.8,-123,111,80,39],['108계단',-154,-5.6,13,139,-141,49],['남산학사',-183,2,32,112,-149,20],
   ['학생회관',-202.8,12.3,-169,36,175,14],['정각원',122,21,50,63,29,22],['본관',-52,22,-15,122,67,32],['중앙도서관',-67,24,57,139,118,37],['대운동장',114,13,163,170,196,36]]
-export function makeTour({renderer,canvas,resize}){
+export function makeTour({renderer,canvas,resize,campus:ground}){
   const camera=new T.OrthographicCamera(-1,1,1,-1,1,2500),controls=new OrbitControls(camera,canvas)
   Object.assign(controls,{enabled:false,screenSpacePanning:false,minPolarAngle:.01,maxPolarAngle:PI*.435,enableDamping:true,dampingFactor:.13,maxZoom:12})
   const paper=document.createElement('canvas');paper.width=paper.height=512
   const ink=paper.getContext('2d'),back=new T.CanvasTexture(paper);back.colorSpace=T.SRGBColorSpace
-  let scene=null,light,strings=[],on=false,dirty=false,move=null,aspect=1,minutes=930,playing=false,prev=0,fresh=true
+  let scene=null,light,crowd,walked=0,drawn=0,strings=[],on=false,dirty=false,move=null,aspect=1,minutes=930,playing=false,prev=0,fresh=true
   function build(){
     scene=new T.Scene();scene.background=back
     const model=campus()
@@ -41,6 +45,7 @@ export function makeTour({renderer,canvas,resize}){
       const g=ink.createRadialGradient(256,307,0,256,307,400);g.addColorStop(0,a);g.addColorStop(1,b)
       ink.fillStyle=g;ink.fillRect(0,0,512,512);back.needsUpdate=true
     })
+    crowd=people(scene,ground,PEOPLE,true)
     scene.traverse(o=>{if(o.name.startsWith('팔정도 연등'))strings.push(o)})
   }
   const frameOf=([name,,,,w])=>name==='전경'?max(880/aspect,695):name==='남산학사'?max(w/1.78,86/aspect):name==='108계단'?max(w/1.78,90/aspect):max(w/1.78,w*.66/aspect)
@@ -76,7 +81,7 @@ export function makeTour({renderer,canvas,resize}){
   }
   $('#hour').oninput=e=>{play(false);clock(+e.target.value)};$('#hour-play').onclick=()=>play(!playing)
   return {
-    get on(){return on},get ready(){return !!scene},
+    get on(){return on},get crowd(){return crowd},get ready(){return !!scene},
     enter(){
       if(!scene)build()
       on=controls.enabled=dirty=fresh=true;fit();clock(930);fly(views[0],true)
@@ -92,8 +97,13 @@ export function makeTour({renderer,canvas,resize}){
       if(resized)fit()
       if(playing)clock((minutes+dt*.012)%1440)
       if(move)animate(now);else controls.update()
-      if(!dirty)return
-      dirty=false
+      // People alone need no more than thirty pictures a second.
+      if(!dirty&&now-drawn<32)return
+      dirty=false;drawn=now
+      const span=100/camera.zoom
+      camera.updateMatrixWorld()
+      crowd.limit(Math.round(PEOPLE*share(minutes/60)),max(1,min(1.7,span/260)),span>240)
+      crowd.update(min(.1,(now-walked)/1000),0,0,0,0,camera);walked=now
       light(floor(minutes),controls.target,100/camera.zoom*max(aspect,1))
       if(fresh){fresh=false;renderer.shadowMap.needsUpdate=true}
       renderer.render(scene,camera)
