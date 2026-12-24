@@ -2,7 +2,7 @@
 // kind decides how a weapon works (see attack() in main.js). wait: seconds between shots.
 // r/power: damage to buildings; fling: speed given to people and cars; big: one of the two super weapons.
 export const roles=[
-  {id:'student',name:'대학생',icon:'🎓',text:'시험은 망했고 체력은 남았다. 발로 뛰며 때려 부수는 근접파.',special:'코끼리 돌진',
+  {id:'student',name:'대학생',icon:'🎓',text:'시험은 망했고 체력은 남았다. 발로 뛰며 때려 부수는 근접파.',special:'코끼리 돌진',sign:'🐘',
     look:{top:0x121214,sleeve:0xf6f4ee,pants:0x23242a,hair:0x1d1715,skin:0xffd9b8,bag:0x23242a},wear:{jacket:true,nobag:true},
     weapons:[
       {id:'bat',kind:'melee',name:'야구배트',icon:'🏏',text:'과 대항전 4번 타자. 학생도 자동차도 홈런.',wait:.2,reach:3.6,r:1.9,power:.9,fling:27},
@@ -13,7 +13,7 @@ export const roles=[
       {id:'click',kind:'swarm',name:'수강신청 광클',icon:'🖱️',big:true,text:'커서 28개가 몰려가 건물 정원까지 0.1초 만에 마감시킵니다.',wait:.55,count:28,spread:36,r:21,power:20,fling:26,tint:0x3f8cff},
       {id:'end',kind:'nova',name:'종강 선언',icon:'🎉',big:true,text:'커서로 찍은 곳에 외칩니다. 그 주변 90m의 수업이 전부 끝납니다. 건물도요.',wait:3.2,r:90,power:40,fling:34,tint:0xffd34d}
     ]},
-  {id:'grad',name:'대학원생',icon:'🧪',text:'집에 간 기억이 없다. 연구 장비로 멀리서 녹이는 화력파.',special:'카페인 각성',
+  {id:'grad',name:'대학원생',icon:'🧪',text:'집에 간 기억이 없다. 연구 장비로 멀리서 녹이는 화력파.',special:'카페인 각성',sign:'⚡',
     look:{top:0xf4f5f2,sleeve:0xf4f5f2,pants:0x4b5059,hair:0x15110f,skin:0xf0d2b4,bag:0x23242a,coat:0xf4f5f2},wear:{nobag:true,coat:true,tired:true,messy:true},
     weapons:[
       {id:'paper',kind:'melee',name:'리젝 논문',icon:'📄',text:'떨어진 논문 뭉치로 양쪽 따귀. 제일 빠른 연타.',wait:.1,reach:3.4,r:2,power:1,fling:18},
@@ -24,7 +24,7 @@ export const roles=[
       {id:'hole',kind:'hole',name:'졸업 블랙홀',icon:'🌀',big:true,text:'졸업 날짜를 삼킨 그것. 넓게 빨아들인 뒤 터집니다. 동시에 3개.',wait:.9,r:72,power:60,fling:38,tint:0xa860ff},
       {id:'gpu',kind:'orbit',name:'위성 레이저',icon:'🛰️',big:true,text:'랩실 GPU를 전부 연결했습니다. 조준점을 따라 하늘에서 태웁니다.',wait:4.2,r:25,power:32,fling:32,tint:0x49e6ff}
     ]},
-  {id:'prof',name:'교수님',icon:'👓',text:'손은 까딱만 한다. 학점과 조교로 하늘에서 내리꽂는 권력파.',special:'기습 퀴즈',
+  {id:'prof',name:'교수님',icon:'👓',text:'손은 까딱만 한다. 학점과 조교로 하늘에서 내리꽂는 권력파.',special:'기습 퀴즈',sign:'❓',
     look:{top:0x3b4256,sleeve:0x3b4256,pants:0x2c3140,hair:0x9a9a9e,skin:0xf2cda8,bag:0x6b4a2e,coat:0x3b4256,tie:0xe8571a},wear:{nobag:true,tie:true,glasses:true,coat:true},
     weapons:[
       {id:'chalk',kind:'shot',name:'분필 저격',icon:'🖊️',text:'졸던 학생을 30년간 맞힌 손목. 백발백중 연사.',wait:.085,speed:120,r:2.7,power:1.7,fling:17,tint:0xfff6e0},
@@ -77,7 +77,7 @@ export const missions=[
   {type:'air',n:8,text:'공중에서 사람 8명 맞히기'},
   {type:'slam',n:2,text:'높이 뛰어올라 내려찍기 두 번'},
   {type:'item',n:2,text:'떠 있는 아이템 2개 줍기'},
-  {type:'special',n:1,text:'Q 필살기 쓰기'},
+  {type:'special',n:1,text:'필살기 쓰기'},
   {role:'student',type:'w:bat',n:12,text:'야구배트로 홈런 12개'},
   {role:'student',type:'w:rider',n:12,text:'무임승차 조원으로 12명 날리기'},
   {role:'grad',type:'w:paper',n:12,text:'리젝 논문으로 12명 때리기'},

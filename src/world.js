@@ -83,7 +83,7 @@ function tiles(m,size=130){
   })
 }
 // A lighter tree for the distance: only its largest faces, swollen to close the gaps.
-function sparse(geo,keep,swell){
+export function sparse(geo,keep,swell){
   const src=geo.index?geo.toNonIndexed():geo,p=src.attributes.position.array,n=p.length/9,size=[]
   for(let t=0;t<n;t++){
     const q=t*9,ax=p[q+3]-p[q],ay=p[q+4]-p[q+1],az=p[q+5]-p[q+2],bx=p[q+6]-p[q],by=p[q+7]-p[q+1],bz=p[q+8]-p[q+2]
@@ -260,12 +260,12 @@ export function world(){
   }
 }
 
-export function lighting(scene,renderer){
+export function lighting(scene,renderer,fine=2048){
   const sun=new T.DirectionalLight(0xffe3bb,3.1),dir=new T.Vector3(.62,.72,-.5).normalize()
   const sky=new T.HemisphereLight(0xcfe0ff,0xdfb79d,1.75);scene.add(sun,sun.target,sky)
   const fill=new T.DirectionalLight(0xffe2c4,.6);fill.position.set(-.5,.35,1);scene.add(fill)
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;renderer.shadowMap.autoUpdate=false
-  sun.castShadow=true;sun.shadow.mapSize.setScalar(2048)
+  sun.castShadow=true;sun.shadow.mapSize.setScalar(fine)
   sun.shadow.normalBias=.12;sun.shadow.bias=-.0003
   Object.assign(sun.shadow.camera,{left:-75,right:75,top:75,bottom:-75,near:10,far:420})
   const haze=new T.Color(0xf4dfc6)

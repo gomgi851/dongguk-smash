@@ -14,6 +14,7 @@ const {sin,cos,PI,min,max,hypot,atan2,random,floor,abs}=Math
 const $=s=>document.querySelector(s)
 const rnd=(a,b)=>a+(b-a)*random(),clamp=(v,a,b)=>max(a,min(b,v))
 const touch=matchMedia('(pointer: coarse)').matches
+if(touch)document.body.classList.add('touch')
 
 let role=roles[0],weapons=role.weapons,weapon=0
 
@@ -21,7 +22,7 @@ const canvas=$('#view')
 const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'})
 // Very large windows are drawn a little softer rather than slower.
 let scaling=1
-const ratioNow=()=>max(.5,min(touch?1.25:1.5,devicePixelRatio,Math.sqrt(2.4e6/(innerWidth*innerHeight)))*scaling)
+const ratioNow=()=>max(.5,min(1.5,devicePixelRatio,Math.sqrt(2.4e6/(innerWidth*innerHeight)))*scaling)
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(62,1,.15,480)
 // The glow around explosions costs more than the campus itself, so only high quality has it.
 let composer=null
@@ -38,20 +39,22 @@ function resize(){
   dirty=false
   const ratio=ratioNow();renderer.setPixelRatio(ratio);renderer.setSize(innerWidth,innerHeight,false)
   if(composer){composer.setPixelRatio(ratio);composer.setSize(innerWidth,innerHeight)}
-  camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()
+  // A tall screen would see the campus through a slit, so it gets a wider lens.
+  camera.aspect=innerWidth/innerHeight;camera.fov=62+26*clamp((1-camera.aspect)/.5,0,1);camera.updateProjectionMatrix()
 }
 addEventListener('resize',()=>dirty=true);resize()
 
 function choose(i){
   weapon=(i+weapons.length)%weapons.length
   for(const host of ['#pick-list','#slots'])[...$(host).children].forEach((b,k)=>b.setAttribute('aria-pressed',k===weapon))
-  $('#weapon').textContent=weapons[weapon].name
+  $('#weapon').textContent=weapons[weapon].name;$('#hit i').textContent=weapons[weapon].icon
 }
 let onRole=()=>{}
 function setRole(r){
   role=r;weapons=r.weapons
   for(const e of $('#roles').children)e.setAttribute('aria-pressed',e.dataset.id===r.id)
   $('#slots').innerHTML=$('#pick-list').innerHTML=''
+  $('#about').innerHTML=r.text+`<span>${r.weapons.map(w=>w.icon).join('')}</span>`
   weapons.forEach((w,i)=>{
     const b=document.createElement('button');b.type='button';b.title=w.name;b.setAttribute('aria-label',`${i+1}번 ${w.name}`);b.className=w.big?'big':''
     b.innerHTML=`<kbd>${i+1}</kbd><i>${w.icon}</i><s></s>`
@@ -71,7 +74,7 @@ roles.forEach((r,i)=>{
 let tourOpen=()=>{}
 {
   const b=document.createElement('button');b.type='button';b.className='role look'
-  b.innerHTML=`<img src="${overview}" alt=""><b>🗺️ 캠퍼스 둘러보기</b><small>부수기 전의 동국대 캠퍼스를 하늘에서 3D 디오라마로 구경합니다.</small><em>돌리기 · 확대 · 낮과 밤</em>`
+  b.innerHTML=`<img src="${overview}" alt=""><b>🗺️ <span class="desk">캠퍼스 </span>둘러보기</b><small>부수기 전의 동국대 캠퍼스를 하늘에서 3D 디오라마로 구경합니다.</small><em>3D 전경 · 낮과 밤</em>`
   b.onclick=()=>tourOpen();$('#roles').append(b)
 }
 setRole(role)
@@ -85,8 +88,8 @@ let picker=()=>{}
 function boot(){
   const campus=makeWorld(),sound=sounds()
   scene.add(campus.group)
-  const light=lighting(scene,renderer),fx=effects(scene,groundAt)
-  const crowd=people(scene,campus,touch?140:340),traffic=makeCars(scene,campus,touch?6:10,touch?10:18)
+  const light=lighting(scene,renderer,touch?1536:2048),fx=effects(scene,groundAt)
+  const crowd=people(scene,campus,touch?140:340),traffic=makeCars(scene,campus,touch?6:10,touch?10:18),buzz=n=>{if(touch)try{navigator.vibrate?.(n)}catch{}}
   const total=campus.buildings.length
   const me={x:21,y:0,z:-7,vy:0,vx:0,vz:0,yaw:0,phase:0,amp:0,jumps:0,ground:true}
   me.y=campus.floorAt(me.x,me.z,60)
@@ -280,7 +283,7 @@ function boot(){
     if(s.poly&&!s.fallen&&s.ruin>.7){
       s.fallen=true;wrecked++;razed++
       if(timed)left+=1
-      toast(s.name+' 철거 완료',`${razed} / ${total}동`+(timed?' · +1초':''));track('building');sound.good()
+      toast(s.name+' 철거 완료',`${razed} / ${total}동`+(timed?' · +1초':''));track('building');sound.good();buzz(45)
       if(razed===total)renew=3.2
     }
   }
@@ -850,7 +853,7 @@ float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(m
   const store=(()=>{try{return JSON.parse(localStorage.getItem('dongguk-smash')||'{}')||{}}catch{return {}}})()
   function finish(){
     if(over)return
-    over=true;running=false;firing=false;keys.clear();document.body.classList.remove('playing')
+    over=true;running=false;firing=false;keys.clear();letGo();document.body.classList.remove('playing')
     if(document.pointerLockElement)document.exitPointerLock()
     const graduate=wrecked>=total*TERMS,[,g,basic]=gradeOf(wrecked),line=graduate?'8학기 조기 졸업! 총장님이 울면서 졸업장을 주셨습니다':term>1?`${termName(term)}까지 다녔습니다. 재건축만 ${term-1}번`:basic,old=store[role.id],record=wrecked>0&&(!old||wrecked>old.n||(wrecked===old.n&&score>old.score))
     if(record){store[role.id]={n:wrecked,score};try{localStorage.setItem('dongguk-smash',JSON.stringify(store))}catch{}}
@@ -863,6 +866,7 @@ float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(m
   function records(){for(const r of roles){const b=store[r.id],e=$('#best-'+r.id);if(e)e.textContent=b?`최고 ${gradeOf(b.n)[1]} · ${b.n}동`:'기록 없음'}}
 
   // --- movement ---
+  let leap=0 // counts down to the next jump while the button is held
   function jump(){
     // Any number of jumps, up to a ceiling from which the whole campus can be seen.
     const count=++me.jumps,n=count<6?count:2+(count-2)%4,room=max(0,CEILING-me.y)
@@ -885,6 +889,7 @@ float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(m
     let r=(keys.has('KeyD')||keys.has('ArrowRight'))-(keys.has('KeyA')||keys.has('ArrowLeft'))+stick.x
     const l=hypot(f,r);if(l>1){f/=l;r/=l}
     let speed=keys.has('ShiftLeft')||keys.has('ShiftRight')||hypot(stick.x,stick.y)>.92?13:7.2
+    if(leap&&(leap-=dt)<=0){jump();leap=.3}
     if(boost>0)speed*=1.5
     if(!me.ground)speed*=1+min(2.4,max(0,me.y-groundAt(me.x,me.z))/50)
     const tx=(sin(yaw)*f-cos(yaw)*r)*speed,tz=(cos(yaw)*f+sin(yaw)*r)*speed,k=min(1,dt*(me.ground?12:3.2))
@@ -958,7 +963,7 @@ float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(m
     for(const k in held){held[k].visible=k===id;held[k].matrix.copy(hand);held[k].matrixWorldNeedsUpdate=true}
   }
   function view(dt){
-    const d=touch?6.4:5.4,h=1.65,side=.75
+    const d=touch?6.2:5.4,h=1.65,side=camera.aspect<1?.6:.75
     const fx0=sin(yaw)*cos(pitch),fy=sin(pitch),fz=cos(yaw)*cos(pitch)
     eye.set(me.x-cos(yaw)*side,me.y+h,me.z+sin(yaw)*side)
     let far=.6
@@ -995,7 +1000,7 @@ float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(m
   function chatter(dt){
     if((chat-=dt)>0)return
     chat=rnd(.25,.7)
-    if(talk.filter(b=>b.t>0).length>8)return
+    if(talk.filter(b=>b.t>0).length>(touch?3:8))return
     const near=crowd.students.filter(s=>s.state==='walk'&&hypot(s.x-me.x,s.z-me.z)<26&&!talk.some(b=>b.s===s&&b.t>0)
       &&(s.x-me.x)*sin(yaw)+(s.z-me.z)*cos(yaw)>-3)
     if(near.length)crowd.chat(near[floor(random()*near.length)],weapons[weapon].id,wrecked>0,role.id)
@@ -1009,7 +1014,7 @@ float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(m
       b.e.hidden=v.z>1||abs(v.x)>1.1||abs(v.y)>1.1
       if(b.e.hidden)continue
       // Bubbles that would cover one another stack upwards.
-      const x=(v.x*.5+.5)*innerWidth,w=b.e.textContent.length*8+18;let y=(-v.y*.5+.5)*innerHeight
+      const w=b.e.textContent.length*8+18,half=min(innerWidth/2,b.e.textContent.length*6.5+12),x=clamp((v.x*.5+.5)*innerWidth,half,innerWidth-half);let y=(-v.y*.5+.5)*innerHeight
       for(let n=0;n<6&&placed.some(p=>abs(p[0]-x)<p[2]+w&&abs(p[1]-y)<34);n++)y-=35
       placed.push([x,y,w])
       b.e.style.transform=`translate(${x}px,${y}px) translate(-50%,-100%)`
@@ -1043,7 +1048,8 @@ float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(m
     $('#hits').textContent=hits+'번'
     $('#gauge i').style.width=power+'%'
     $('#special').classList.toggle('ready',power>=100)
-    $('#special span').textContent=power>=100?(touch?'':'Q · ')+role.special:role.special+' '+floor(power)+'%'
+    $('#special').style.setProperty('--full',floor(power)+'%')
+    $('#special span').textContent=touch?role.sign:power>=100?'Q · '+role.special:role.special+' '+floor(power)+'%'
     let s=null,near=30
     for(const b of campus.buildings){
       const d=hypot(max(b.box.min.x-me.x,0,me.x-b.box.max.x),max(b.box.min.z-me.z,0,me.z-b.box.max.z))
@@ -1076,9 +1082,9 @@ float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(m
       q?.catch?.(e=>e.name==='NotSupportedError'?plain():deny())
     }catch{plain()}
   }
-  let picking=true
+  let picking=true,letGo=()=>{}
   function sheet(pick){
-    picking=pick;start.hidden=false;$('#roles').hidden=$('#lead').hidden=!pick;$('#paused').hidden=pick
+    picking=pick;start.hidden=false;start.classList.toggle('pick',pick);$('#roles').hidden=$('#lead').hidden=!pick;$('#paused').hidden=pick
     $('#go').textContent=pick?'부수러 가기':'계속하기';$('#reset').hidden=$('#swap').hidden=pick
   }
   function play(){start.hidden=$('#result').hidden=true;document.body.classList.add('playing');running=true;over=false;sound.wake();lock()}
@@ -1086,10 +1092,10 @@ float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(m
     if(begun)restore()
     begun=true;mission=null;nextMission();play();toast(role.icon+' '+role.name,timed?'5분 안에 캠퍼스를 부수세요':'')
   }
-  function pause(){if(over)return;running=false;keys.clear();firing=false;document.body.classList.remove('playing');sheet(false);if(document.pointerLockElement)document.exitPointerLock()}
+  function pause(){if(over)return;running=false;keys.clear();firing=false;letGo();document.body.classList.remove('playing');sheet(false);if(document.pointerLockElement)document.exitPointerLock()}
   picker=on=>{
     if(!running&&on)return
-    open=on;$('#pick').hidden=!on;firing=false
+    open=on;$('#pick').hidden=!on;firing=false;letGo()
     if(on){if(document.pointerLockElement)document.exitPointerLock()}else if(running)lock()
   }
   const tour=makeTour({renderer,canvas,resize,campus})
@@ -1168,26 +1174,48 @@ float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(m
     Object.assign(me,{x:21,z:-7,vx:0,vy:0,vz:0});me.y=campus.floorAt(me.x,me.z,60)
     yaw=.05;pitch=-.06;light.refresh()
   }
-  // Touch: left half moves, right half looks.
+  // Touch: the left part of the screen moves, the rest looks. The buttons can be held and
+  // dragged, so that one thumb fires and aims at once.
   if(touch){
-    document.body.classList.add('touch')
-    const pad=$('#pad'),knob=$('#pad i');let mv=null,lk=null
+    const pad=$('#pad'),knob=$('#pad i');let mv=null,lk=null,seen=0
+    const glance=(dx,dy)=>{turn(dx,dy,.0055);if(seen<160&&(seen+=abs(dx)+abs(dy))>=160)document.body.classList.add('looked')}
     canvas.addEventListener('pointerdown',e=>{
       if(!running)return
       canvas.setPointerCapture(e.pointerId)
-      if(e.clientX<innerWidth*.45&&!mv){mv={id:e.pointerId,x:e.clientX,y:e.clientY};pad.style.left=e.clientX+'px';pad.style.top=e.clientY+'px';pad.hidden=false}
+      if(e.clientX<innerWidth*.45&&e.clientY>innerHeight*.3&&!mv){mv={id:e.pointerId,x:e.clientX,y:e.clientY};pad.style.left=e.clientX+'px';pad.style.top=e.clientY+'px';pad.classList.add('held')}
       else if(!lk)lk={id:e.pointerId,x:e.clientX,y:e.clientY}
     })
     canvas.addEventListener('pointermove',e=>{
       if(mv?.id===e.pointerId){
-        const dx=e.clientX-mv.x,dy=e.clientY-mv.y,l=max(1,hypot(dx,dy)/52)
-        stick.x=dx/l/52;stick.y=dy/l/52;knob.style.transform=`translate(${stick.x*36}px,${stick.y*36}px)`
-      }else if(lk?.id===e.pointerId){turn(e.clientX-lk.x,e.clientY-lk.y,.0055);lk.x=e.clientX;lk.y=e.clientY}
+        const dx=e.clientX-mv.x,dy=e.clientY-mv.y,l=max(1,hypot(dx,dy)/48)
+        stick.x=dx/l/48;stick.y=dy/l/48;knob.style.transform=`translate(${stick.x*38}px,${stick.y*38}px)`
+        // The ring follows a thumb that slides on, so that turning round stays quick.
+        if(l>1.35){mv.x=e.clientX-dx/l*1.35;mv.y=e.clientY-dy/l*1.35;pad.style.left=mv.x+'px';pad.style.top=mv.y+'px'}
+        if(l>.9)document.body.classList.add('moved')
+      }else if(lk?.id===e.pointerId){glance(e.clientX-lk.x,e.clientY-lk.y);lk.x=e.clientX;lk.y=e.clientY}
     })
-    const end=e=>{if(mv?.id===e.pointerId){mv=null;stick.x=stick.y=0;pad.hidden=true}if(lk?.id===e.pointerId)lk=null}
+    const rest=()=>{mv=null;stick.x=stick.y=0;pad.classList.remove('held');pad.style.left=pad.style.top=knob.style.transform=''}
+    const end=e=>{if(mv?.id===e.pointerId)rest();if(lk?.id===e.pointerId)lk=null}
     canvas.addEventListener('pointerup',end);canvas.addEventListener('pointercancel',end)
-    $('#hit').onpointerdown=()=>{firing=true;attack()};$('#hit').onpointerup=$('#hit').onpointercancel=$('#hit').onpointerleave=()=>firing=false
-    $('#jump').onpointerdown=jump
+    const hold=(b,press,release)=>{
+      let id=null,x=0,y=0
+      b.addEventListener('pointerdown',e=>{if(!running||id!==null)return;id=e.pointerId;x=e.clientX;y=e.clientY;b.setPointerCapture(id);b.classList.add('down');press()})
+      b.addEventListener('pointermove',e=>{if(e.pointerId!==id)return;glance(e.clientX-x,e.clientY-y);x=e.clientX;y=e.clientY})
+      const up=()=>{if(id===null)return;id=null;b.classList.remove('down');release()}
+      for(const k of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(k,e=>{if(e.pointerId===id)up()})
+      return up
+    }
+    const ups=[hold($('#hit'),()=>{firing=true;attack()},()=>firing=false),hold($('#jump'),()=>{jump();leap=.34},()=>leap=0)]
+    letGo=()=>{rest();lk=null;ups.forEach(f=>f())}
+    addEventListener('contextmenu',e=>e.preventDefault())
+    // A call or another app stops the clock.
+    document.addEventListener('visibilitychange',()=>{if(document.hidden&&running)pause()})
+    const root=document.documentElement,full=$('#full')
+    if(root.requestFullscreen){
+      full.hidden=false
+      full.onclick=()=>{(document.fullscreenElement?document.exitFullscreen():root.requestFullscreen({navigationUI:'hide'}))?.catch?.(()=>{})}
+      document.addEventListener('fullscreenchange',()=>full.textContent=document.fullscreenElement?'전체 화면 끄기':'전체 화면')
+    }
   }
   $('#special').onclick=special
 
@@ -1195,18 +1223,19 @@ float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(m
   // Automatic mode steps down while the frame rate stays under 50.
   let quality=0,level=0,sight=1
   function setLevel(n){
-    level=n;scaling=[1,.85,.72,.6][n];sight=[1,.85,.7,.55][n];fx.limit.pieces=[120000,90000,60000,40000][n]
+    level=n;scaling=[1,.85,.72,.6][n];sight=(touch?[.85,.75,.65,.5]:[1,.85,.7,.55])[n];fx.limit.pieces=(touch?[50000,36000,26000,18000]:[120000,90000,60000,40000])[n]
     dirty=true
   }
+  setLevel(0)
   const names=['자동','높음 (빛 번짐)','낮음']
   $('#quality').onclick=()=>{
-    quality=(quality+1)%3;frames=0;setLevel(quality===2?2:0);$('#quality').textContent='화질: '+names[quality]
+    quality=(quality+1)%3;frames=0;before=least=0;setLevel(quality===2?2:0);$('#quality').textContent='화질: '+names[quality]
     if(quality===1&&!composer)makeComposer()
   }
   $('#quality').hidden=false
 
   // --- loop ---
-  let lift=0,prev=performance.now(),thinned=0,frames=0,fps=60,lag=.01
+  let before=0,least=0,lift=0,prev=performance.now(),thinned=0,frames=0,fps=60,lag=.01
   function step(dt){
     spent=0
     time+=dt;cool-=dt;swing+=dt
@@ -1236,7 +1265,13 @@ float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(m
     composer&&quality===1?composer.render():renderer.render(scene,camera)
     // Trade resolution for speed when the frame rate stays low.
     fps+=(1/max(.001,real)-fps)*.05
-    if(quality===0&&running&&++frames>70&&fps<50&&level<3){frames=0;setLevel(level+1)}
+    if(quality===0&&running&&before>=0&&++frames>70&&(before||fps<50&&level<3)){
+      frames=0
+      // Phones that save power stop at thirty pictures a second; a poorer picture would not help them.
+      if(before>27&&before<34&&fps<34&&level){setLevel(least);before=-1}
+      else if(fps<50&&level<3){if(fps<27)least=level+1;before=fps;setLevel(level+1)}
+      else before=0
+    }
   }
   const wears=['jacket','nobag','coat','tired','messy','tie','glasses']
   onRole=()=>{for(const k of wears)me[k]=!!role.wear[k];crowd.dress(0,role.look)}
@@ -1253,12 +1288,13 @@ float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(m
     // Portraits for the role cards, taken on campus.
     const was=role,fov=camera.fov
     crowd.alone(true)
-    camera.fov=26;camera.updateProjectionMatrix()
+    const h=min(canvas.height*.92,canvas.width*220/260),w=h*260/220
+    camera.fov=2*Math.atan(Math.tan(PI*13/180)*.92*canvas.height/h)*180/PI;camera.updateProjectionMatrix()
     roles.forEach((r,i)=>{
       setRole(r);choose([0,1,1][i]);me.yaw=PI+.35;drawMe();crowd.update(0,me.x,me.z)
       camera.position.set(me.x+.1,me.y+1.35,me.z-4.6);camera.lookAt(me.x,me.y+1.12,me.z);campus.thin(camera.position)
       renderer.render(scene,camera)
-      const c=$('#roles').children[i].firstChild,h=canvas.height*.92,w=min(canvas.width,h*260/220)
+      const c=$('#roles').children[i].firstChild
       c.getContext('2d').drawImage(canvas,(canvas.width-w)/2,(canvas.height-h)/2,w,h,0,0,260,220)
     })
     camera.fov=fov;camera.updateProjectionMatrix();me.yaw=0;crowd.alone(false);setRole(was)

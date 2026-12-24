@@ -5,8 +5,9 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {campus} from 'original:model.js'
 import {lighting} from 'original:light.js'
 import {people} from './people.js'
+import {sparse} from './world.js'
 // How busy the campus is, by hour: a few night owls, a rush before classes, a full noon.
-const PEOPLE=900,busy=[[0,.07],[1.5,.035],[4.5,.025],[6,.07],[7.5,.25],[8.8,.8],[10,.85],[12.3,1],[13.5,.9],[16,.92],[18,.8],[19.5,.45],[21.5,.25],[23,.12],[24,.07]]
+const PEOPLE=matchMedia('(pointer: coarse)').matches?500:900,busy=[[0,.07],[1.5,.035],[4.5,.025],[6,.07],[7.5,.25],[8.8,.8],[10,.85],[12.3,1],[13.5,.9],[16,.92],[18,.8],[19.5,.45],[21.5,.25],[23,.12],[24,.07]]
 const share=h=>{const i=busy.findIndex(b=>b[0]>h),[a,p]=busy[i-1],[b,q]=busy[i];return p+(q-p)*(h-a)/(b-a)}
 const {PI,sin,cos,max,min,atan2,floor}=Math,$=s=>document.querySelector(s)
 // name, target, width of view in metres, direction and height of the eye in degrees
@@ -18,7 +19,7 @@ export function makeTour({renderer,canvas,resize,campus:ground}){
   Object.assign(controls,{enabled:false,screenSpacePanning:false,minPolarAngle:.01,maxPolarAngle:PI*.435,enableDamping:true,dampingFactor:.13,maxZoom:12})
   const paper=document.createElement('canvas');paper.width=paper.height=512
   const ink=paper.getContext('2d'),back=new T.CanvasTexture(paper);back.colorSpace=T.SRGBColorSpace
-  let scene=null,light,crowd,walked=0,drawn=0,rested=0,strings=[],glows=[],still=null,on=false,dirty=false,move=null,aspect=1,minutes=930,playing=false,prev=0,fresh=true
+  let scene=null,light,crowd,walked=0,drawn=0,rested=0,strings=[],glows=[],woods=[],plain=false,pace=0,still=null,on=false,dirty=false,move=null,aspect=1,minutes=930,playing=false,prev=0,fresh=true
   function build(){
     scene=new T.Scene();scene.background=back
     const model=campus()
@@ -32,11 +33,12 @@ export function makeTour({renderer,canvas,resize,campus:ground}){
         if(!zones.has(key))zones.set(key,[])
         zones.get(key).push(i)
       }
+      const n=(m.geometry.index?.count??m.geometry.attributes.position.count)/3,lite=n>100?sparse(m.geometry,floor(n*.3),1.35):m.geometry
       for(const list of zones.values()){
         const piece=new T.InstancedMesh(m.geometry,m.material,list.length)
         piece.castShadow=piece.receiveShadow=true
         list.forEach((i,j)=>{m.getMatrixAt(i,matrix);m.getColorAt(i,tint);piece.setMatrixAt(j,matrix);piece.setColorAt(j,tint)})
-        model.add(piece)
+        model.add(piece);woods.push([piece,m.geometry,lite])
       }
       model.remove(m)
     }
@@ -63,7 +65,7 @@ export function makeTour({renderer,canvas,resize,campus:ground}){
       const map=new T.FramebufferTexture(w,h),deep=new T.WebGLRenderTarget(w,h,{minFilter:T.NearestFilter,magFilter:T.NearestFilter});deep.depthTexture=new T.DepthTexture(w,h,T.UnsignedIntType)
       still={w,h,map,deep};cover.uniforms.map.value=map;cover.uniforms.far.value=deep.depthTexture
     }
-    camera.layers.set(0)
+    simple(false);camera.layers.set(0)
     renderer.render(scene,camera);renderer.copyFramebufferToTexture(still.map)
     const lit=glows.filter(o=>o.visible);for(const o of lit)o.visible=false
     scene.overrideMaterial=flat;renderer.setRenderTarget(still.deep);renderer.render(scene,camera)
@@ -76,6 +78,8 @@ export function makeTour({renderer,canvas,resize,campus:ground}){
     renderer.render(scene,camera)
     renderer.autoClear=true;scene.background=back;camera.layers.enable(0)
   }
+  // Where turning the view is slow, trees are simpler while it turns and whole again at rest.
+  function simple(k){if(k!==plain){plain=k;for(const [m,whole,lite] of woods)m.geometry=k?lite:whole}}
   const frameOf=([name,,,,w])=>name==='전경'?max(880/aspect,695):name==='남산학사'?max(w/1.78,86/aspect):name==='108계단'?max(w/1.78,90/aspect):max(w/1.78,w*.66/aspect)
   const mark=v=>[...$('#places').children].forEach((b,i)=>b.setAttribute('aria-pressed',views[i]===v))
   function fly(v,instant){
@@ -113,10 +117,10 @@ export function makeTour({renderer,canvas,resize,campus:ground}){
     get on(){return on},get crowd(){return crowd},get ready(){return !!scene},
     enter(){
       if(!scene)build()
-      on=controls.enabled=dirty=fresh=true;if(still)still.good=false;fit();clock(930);fly(views[0],true)
+      on=controls.enabled=dirty=fresh=true;pace=0;if(still)still.good=false;fit();clock(930);fly(views[0],true)
     },
     leave(){
-      on=controls.enabled=false;move=null;play(false);forget();resize()
+      on=controls.enabled=false;move=null;play(false);forget();simple(false);resize()
       // The game gets the graphics memory back; a later visit fills it again.
       scene.traverse(o=>{o.geometry?.dispose();if(o.isInstancedMesh)o.dispose();if(o.shadow?.map){o.shadow.map.dispose();o.shadow.map=null}})
     },
@@ -133,6 +137,8 @@ export function makeTour({renderer,canvas,resize,campus:ground}){
       crowd.limit(Math.round(PEOPLE*share(minutes/60)),max(1,min(1.7,span/260)),span>240)
       crowd.update(min(.1,(now-walked)/1000),0,0,0,0,camera);walked=now
       if(moved||fresh){
+        const turning=!playing&&!fresh;if(turning&&real<400)pace+=(real-pace)*.15
+        simple(turning&&(plain||pace>26))
         light(floor(minutes),controls.target,span*max(aspect,1))
         if(fresh){fresh=false;renderer.shadowMap.needsUpdate=true}
         if(still)still.good=false
