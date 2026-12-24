@@ -11,6 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="동국대 부쉬기">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>🔨</text></svg>">
+<script>parcel=self.DecompressionStream&&fetch((matchMedia('(pointer: coarse)').matches?'campus-lite':'campus')+'.bin?v=/*VERSION*/').catch(()=>null)</script>
 <style>
 @font-face{font-family:NeoDGM;src:url(data:font/woff2;base64,/*NEODGM*/) format('woff2')}
 :root{--ink:#241a18;--paper:#fff8ea;--orange:#e8571a;--gold:#f6b73c}
@@ -90,7 +91,7 @@ h2{margin:0 0 12px;font-size:22px;font-weight:400}
 .card[aria-pressed=true]{background:var(--gold)}
 .actions{display:flex;gap:10px;margin-top:18px;align-items:center;flex-wrap:wrap}
 #go,.main{padding:12px 28px;font-size:22px;background:var(--orange);color:#fff;border:3px solid var(--ink);box-shadow:4px 4px 0 var(--ink)}
-#go:disabled{background:#94877c;cursor:progress}
+#go:disabled{background:linear-gradient(90deg,#b8562c var(--done,0%),#94877c 0);cursor:progress}
 #reset,#quality,#swap,#other,#on,#full{padding:12px 18px;background:#fff;border:3px solid var(--ink)}
 .keys{display:flex;flex-wrap:wrap;gap:4px 18px;margin:16px 0 0;padding:0;list-style:none}
 .keys b{font-weight:400;color:#b83c0b}

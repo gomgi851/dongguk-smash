@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node build.mjs",
     "dev": "node build.mjs --serve",
-    "test": "node tests/smash.mjs"
+    "test":"node tests/smash.mjs && node tests/pack.mjs"
   },
   "dependencies": {
     "esbuild": "^0.28.0",

@@ -11,21 +11,8 @@ export function insidePoly(x,z,pts){
   }
   return b
 }
-// Splits a convex polygon at a plane perpendicular to an axis.
-function split(poly,axis,v){
-  const lo=[],hi=[]
-  for(let i=0;i<poly.length;i++){
-    const a=poly[i],b=poly[(i+1)%poly.length],da=a[axis]-v,db=b[axis]-v
-    if(da<=0)lo.push(a)
-    if(da>=0)hi.push(a)
-    if(da*db<0){
-      const t=da/(da-db),p=[0,1,2].map(k=>a[k]+(b[k]-a[k])*t)
-      p[axis]=v
-      lo.push(p);hi.push(p)
-    }
-  }
-  return [lo,hi]
-}
+// Room for cutting one triangle at the planes of the grid, axis by axis.
+const room=()=>new Float64Array(3*24),work=[0,1,2].map(()=>[room(),room(),room()]),first=room()
 
 export class Structure{
   // poly is the footprint of a building; without one the structure is a prop, which
@@ -58,63 +45,75 @@ export class Structure{
     return i<0||j<0||k<0||i>=this.nx||j>=this.ny||k>=this.nz?-1:this.id(i,j,k)
   }
   cut(meshes){
-    const steps=[this.size,this.height,this.size],o=this.o
-    let cap=1<<16,n=0
-    let P=new Float32Array(cap*9),C=new Uint8Array(cap*4),I=new Int32Array(cap)
+    const step=[this.size,this.height,this.size],o=this.o,{nx,ny,nz,count,size,height}=this,ox=o[0],oy=o[1],oz=o[2]
+    let cap=1024,n=0
+    for(const m of meshes)cap+=m.geometry.attributes.position.count
+    let P=new Float32Array(cap*9),C=new Uint32Array(cap),I=new Int32Array(cap)
     const grow=()=>{
-      cap*=2
-      const p=new Float32Array(cap*9),c=new Uint8Array(cap*4),i=new Int32Array(cap)
+      cap=floor(cap*1.6)
+      const p=new Float32Array(cap*9),c=new Uint32Array(cap),i=new Int32Array(cap)
       p.set(P);c.set(C);i.set(I);P=p;C=c;I=i
     }
-    const flat=this.flat=new Float32Array(this.count),flatY=this.flatY=new Float32Array(this.count)
+    const flat=this.flat=new Float32Array(count),flatY=this.flatY=new Float32Array(count)
     // The fourth colour channel says how a face shines at night: 255 not at all, 128 like a
     // lamp, 190 like a lantern, below 100 like a lit room. Every room is on or off as a whole.
-    let shine=0
-    const lit=cell=>{const h=Math.sin(cell*12.9898+this.count)*43758.5453,f=h-floor(h);return f<.72?20+f*110:255}
-    const put=(a,b,c,r,g,l)=>{
+    let shine=0,paint=0
+    const lit=cell=>{const h=Math.sin(cell*12.9898+count)*43758.5453,f=h-floor(h);return f<.72?20+f*110:255}
+    const put=(a,i,b,j,c,k)=>{
+      const ax=a[i],ay=a[i+1],az=a[i+2],bx=b[j],by=b[j+1],bz=b[j+2],cx=c[k],cy=c[k+1],cz=c[k+2]
+      const u=min(nx-1,max(0,floor(((ax+bx+cx)/3-ox)/size))),v=min(ny-1,max(0,floor(((ay+by+cy)/3-oy)/height))),w=min(nz-1,max(0,floor(((az+bz+cz)/3-oz)/size))),cell=u+nx*(w+nz*v)
       if(n===cap)grow()
-      const cell=this.cellAt((a[0]+b[0]+c[0])/3,(a[1]+b[1]+c[1])/3,(a[2]+b[2]+c[2])/3)
-      P.set(a,n*9);P.set(b,n*9+3);P.set(c,n*9+6)
-      C[n*4]=r;C[n*4+1]=g;C[n*4+2]=l;C[n*4+3]=shine>1?shine:shine?lit(cell):255;I[n++]=cell
+      const e=n*9;P[e]=ax;P[e+1]=ay;P[e+2]=az;P[e+3]=bx;P[e+4]=by;P[e+5]=bz;P[e+6]=cx;P[e+7]=cy;P[e+8]=cz
+      C[n]=paint|(shine>1?shine:shine?lit(cell):255)<<24;I[n++]=cell
       // Area seen from above finds the roof of each column.
-      const area=abs((b[0]-a[0])*(c[2]-a[2])-(b[2]-a[2])*(c[0]-a[0]))/2
-      if(area>.02){flat[cell]+=area;flatY[cell]+=area*(a[1]+b[1]+c[1])/3}
+      const area=abs((bx-ax)*(cz-az)-(bz-az)*(cx-ax))/2
+      if(area>.02){flat[cell]+=area;flatY[cell]+=area*(ay+by+cy)/3}
+    }
+    // Slices a convex polygon at every grid plane it crosses, one axis after the other.
+    const slice=(poly,len,x)=>{
+      if(x===3){for(let i=2;i<len;i++)put(poly,0,poly,i*3-3,poly,i*3);return}
+      let lo=1e9,hi=-1e9
+      for(let i=x;i<len*3;i+=3){const v=poly[i];if(v<lo)lo=v;if(v>hi)hi=v}
+      let [low,high,spare]=work[x]
+      for(let e=floor((lo-o[x])/step[x])+1;o[x]+e*step[x]<hi-1e-4;e++){
+        const v=o[x]+e*step[x];let a=0,b=0
+        for(let i=0;i<len;i++){
+          const p=i*3,q=(i+1)%len*3,da=poly[p+x]-v,db=poly[q+x]-v
+          if(da<=0){low[a]=poly[p];low[a+1]=poly[p+1];low[a+2]=poly[p+2];a+=3}
+          if(da>=0){high[b]=poly[p];high[b+1]=poly[p+1];high[b+2]=poly[p+2];b+=3}
+          if(da*db<0){
+            const t=da/(da-db)
+            for(let k=0;k<3;k++)low[a+k]=high[b+k]=k===x?v:poly[p+k]+(poly[q+k]-poly[p+k])*t
+            a+=3;b+=3
+          }
+        }
+        if(a>6)slice(low,a/3,x+1)
+        poly=high;len=b/3;const t=high;high=spare;spare=t
+        if(len<3)return
+      }
+      slice(poly,len,x+1)
     }
     for(const m of meshes){
       const kind=m.name.split(' · ').at(-1);shine=kind==='windows'?1:kind==='lamp'?128:kind==='lantern'||kind.startsWith('sign-')?190:0
       const p=m.geometry.attributes.position.array,q=m.geometry.attributes.color.array
       for(let t=0;t<p.length;t+=9){
-        const a=[p[t],p[t+1],p[t+2]],b=[p[t+3],p[t+4],p[t+5]],c=[p[t+6],p[t+7],p[t+8]]
-        const r=min(255,q[t]*255+.5),g=min(255,q[t+1]*255+.5),l=min(255,q[t+2]*255+.5)
+        paint=min(255,q[t]*255+.5)|min(255,q[t+1]*255+.5)<<8|min(255,q[t+2]*255+.5)<<16
         let big=false
-        for(let x=0;x<3;x++)if(max(a[x],b[x],c[x])-min(a[x],b[x],c[x])>steps[x]*.7)big=true
-        if(!big){put(a,b,c,r,g,l);continue}
-        let parts=[[a,b,c]]
-        for(let x=0;x<3;x++){
-          const next=[]
-          for(let poly of parts){
-            const lo=min(...poly.map(v=>v[x])),hi=max(...poly.map(v=>v[x]))
-            for(let e=floor((lo-o[x])/steps[x])+1;o[x]+e*steps[x]<hi-1e-4;e++){
-              const [u,w]=split(poly,x,o[x]+e*steps[x])
-              if(u.length>2)next.push(u)
-              poly=w
-            }
-            if(poly.length>2)next.push(poly)
-          }
-          parts=next
-        }
-        for(const poly of parts)for(let i=2;i<poly.length;i++)put(poly[0],poly[i-1],poly[i],r,g,l)
+        for(let x=0;x<3&&!big;x++){const a=p[t+x],b=p[t+x+3],c=p[t+x+6];big=max(a,b,c)-min(a,b,c)>step[x]*.7}
+        if(!big){put(p,t,p,t+3,p,t+6);continue}
+        for(let i=0;i<9;i++)first[i]=p[t+i]
+        slice(first,3,0)
       }
     }
     // Counting sort by cell.
-    const start=this.start=new Int32Array(this.count+1)
+    const start=this.start=new Int32Array(count+1)
     for(let t=0;t<n;t++)start[I[t]+1]++
-    for(let c=0;c<this.count;c++)start[c+1]+=start[c]
-    const at=start.slice(),pos=new Float32Array(n*9),col=new Uint8Array(n*12)
+    for(let c=0;c<count;c++)start[c+1]+=start[c]
+    const at=start.slice(),pos=new Float32Array(n*9),col32=new Uint32Array(n*3),col=new Uint8Array(col32.buffer)
     for(let t=0;t<n;t++){
-      const e=at[I[t]]++
-      for(let v=0;v<9;v++)pos[e*9+v]=P[t*9+v]
-      for(let v=0;v<3;v++){for(let k=0;k<4;k++)col[e*12+v*4+k]=C[t*4+k]}
+      const e=at[I[t]]++,a=e*9,b=t*9
+      for(let v=0;v<9;v++)pos[a+v]=P[b+v]
+      col32[e*3]=col32[e*3+1]=col32[e*3+2]=C[t]
     }
     this.pos=pos;this.col=col
     const geo=new T.BufferGeometry()
@@ -127,22 +126,24 @@ export class Structure{
     this.geometry=geo
     // Seen from afar, fittings smaller than a hand's breadth are left out. Both versions share
     // the same vertices, so damage shows in either.
-    const big=[],huge=[]
+    const area=new Float32Array(n);let some=0,few=0
     for(let t=0;t<n;t++){
       const q=t*9,ax=pos[q+3]-pos[q],ay=pos[q+4]-pos[q+1],az=pos[q+5]-pos[q+2],bx=pos[q+6]-pos[q],by=pos[q+7]-pos[q+1],bz=pos[q+8]-pos[q+2]
-      if(hypot(ay*bz-az*by,az*bx-ax*bz,ax*by-ay*bx)>.12)big.push(t*3,t*3+1,t*3+2)
-      if(hypot(ay*bz-az*by,az*bx-ax*bz,ax*by-ay*bx)>.7)huge.push(t*3,t*3+1,t*3+2)
+      const x=ay*bz-az*by,y=az*bx-ax*bz,z=ax*by-ay*bx,a=area[t]=Math.sqrt(x*x+y*y+z*z)
+      if(a>.12){some++;if(a>.7)few++}
     }
     this.far=this.distant=geo
-    const light=list=>{
+    const light=(least,size)=>{
+      const list=new Uint32Array(size*3)
+      for(let t=0,e=0;t<n;t++)if(area[t]>least){list[e++]=t*3;list[e++]=t*3+1;list[e++]=t*3+2}
       const far=new T.BufferGeometry()
       far.setAttribute('position',this.attr);far.setAttribute('color',geo.attributes.color)
-      far.setIndex(new T.BufferAttribute(new Uint32Array(list),1))
+      far.setIndex(new T.BufferAttribute(list,1))
       far.boundingBox=geo.boundingBox;far.boundingSphere=geo.boundingSphere
       return far
     }
-    if(big.length>n*3*.15&&big.length<n*3*.85)this.far=this.distant=light(big)
-    if(huge.length>n*3*.1&&huge.length<n*3*.7)this.distant=light(huge)
+    if(some>n*.15&&some<n*.85)this.far=this.distant=light(.12,some)
+    if(few>n*.1&&few<n*.7)this.distant=light(.7,few)
   }
   // Marks what is standing: shell cells, plus the mass between the ground and the roof.
   fill(){

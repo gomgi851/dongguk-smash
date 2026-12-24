@@ -4,6 +4,8 @@ import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {campus} from 'original:model.js'
 import {lighting} from 'original:light.js'
+import {lights,glows as lamps} from 'original:mesh.js'
+import {shadows} from 'original:land.js'
 import {people} from './people.js'
 import {sparse} from './world.js'
 // How busy the campus is, by hour: a few night owls, a rush before classes, a full noon.
@@ -20,9 +22,19 @@ export function makeTour({renderer,canvas,resize,campus:ground}){
   const paper=document.createElement('canvas');paper.width=paper.height=512
   const ink=paper.getContext('2d'),back=new T.CanvasTexture(paper);back.colorSpace=T.SRGBColorSpace
   let scene=null,light,crowd,walked=0,drawn=0,rested=0,strings=[],glows=[],woods=[],plain=false,pace=0,still=null,on=false,dirty=false,move=null,aspect=1,minutes=930,playing=false,prev=0,fresh=true
-  function build(){
+  // The diorama comes from its file; without that it is built here.
+  function unfold({model,...rest}){
+    lamps.push(...rest.glows);shadows.push(...rest.shadows)
+    for(const m of model.children){
+      const kind=m.name.split(' · ').at(-1)
+      if(!m.isInstancedMesh)m.geometry.computeVertexNormals()
+      if(kind.startsWith('sign-')||kind==='windows'||kind==='lamp'||kind==='lantern')lights.push([m.material,kind])
+    }
+    return model
+  }
+  function build(source){
     scene=new T.Scene();scene.background=back
-    const model=campus()
+    const model=source?unfold(source):campus()
     // Trees go in zones, so that those out of view are skipped.
     for(const m of model.children.slice()){
       if(!m.isInstancedMesh)continue
@@ -48,7 +60,7 @@ export function makeTour({renderer,canvas,resize,campus:ground}){
       ink.fillStyle=g;ink.fillRect(0,0,512,512);back.needsUpdate=true
     })
     crowd=people(scene,ground,PEOPLE,true)
-    scene.traverse(o=>{if(o.name.startsWith('팔정도 연등'))strings.push(o);if(o.material?.transparent)glows.push(o);if(o.isLight)o.layers.enable(1)})
+    scene.traverse(o=>{if(o.name.startsWith('팔정도 연등'))strings.push(o);if(o.material?.transparent)glows.push(o);if(o.isLight)o.layers.enable(1);if(o.castShadow&&o.isLight&&PEOPLE<900)o.shadow.mapSize.setScalar(2048)})
     crowd.layers(l=>l.set(1));camera.layers.enable(1)
   }
   // While the camera rests only the people move. The campus is then drawn once, kept as a picture
@@ -115,8 +127,8 @@ export function makeTour({renderer,canvas,resize,campus:ground}){
   $('#hour').oninput=e=>{play(false);clock(+e.target.value)};$('#hour-play').onclick=()=>play(!playing)
   return {
     get on(){return on},get crowd(){return crowd},get ready(){return !!scene},
-    enter(){
-      if(!scene)build()
+    enter(source){
+      if(!scene)build(source)
       on=controls.enabled=dirty=fresh=true;pace=0;if(still)still.good=false;fit();clock(930);fly(views[0],true)
     },
     leave(){

@@ -3,10 +3,11 @@ import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js'
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js'
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js'
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js'
-import {world as makeWorld,lighting,bounds,groundAt,buddha} from './world.js'
+import {built,raise,lighting,bounds,groundAt,buddha} from './world.js'
 import {effects,sounds,block,join,paint} from './fx.js'
 import {people} from './people.js'
 import overview from './overview.jpg'
+import {load,turns} from './load.js'
 import {makeTour} from './tour.js'
 import {roles,missions,gradeOf,TERMS,termName} from './roles.js'
 import {cars as makeCars} from './cars.js'
@@ -79,14 +80,19 @@ let tourOpen=()=>{}
 }
 setRole(role)
 
-// Let the title paint before the campus is generated on the main thread.
-requestAnimationFrame(()=>setTimeout(()=>{
-  try{boot()}catch(e){console.error(e);$('#go').textContent='불러오지 못했어요: '+e.message}
-},60))
+// Let the title paint first. Fetching and building the campus happens in short turns, so that a
+// role can be chosen meanwhile.
+const told=k=>{const p=Math.round(k*100)+'%';$('#go').textContent='캠퍼스 짓는 중… '+p;$('#go').style.setProperty('--done',p)}
+requestAnimationFrame(()=>setTimeout(async()=>{
+  try{
+    const source=await load(touch?'campus-lite':'campus',self.parcel,k=>told(k*.4))
+    boot(await turns(raise(source||built(),touch),k=>told(.4+k*.5)))
+  }catch(e){console.error(e);$('#go').textContent='불러오지 못했어요: '+e.message}
+}))
 
 let picker=()=>{}
-function boot(){
-  const campus=makeWorld(),sound=sounds()
+function boot(campus){
+  const sound=sounds()
   scene.add(campus.group)
   const light=lighting(scene,renderer,touch?1536:2048),fx=effects(scene,groundAt)
   const crowd=people(scene,campus,touch?140:340),traffic=makeCars(scene,campus,touch?6:10,touch?10:18),buzz=n=>{if(touch)try{navigator.vibrate?.(n)}catch{}}
@@ -1102,9 +1108,16 @@ float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(m
   tourOpen=()=>{
     start.hidden=true;$('#tour').hidden=false;$('#building').hidden=tour.ready
     // Let the notice show before the diorama is built.
-    if(tour.ready)tour.enter();else setTimeout(()=>{tour.enter();$('#building').hidden=true},60)
+    if(tour.ready){tour.enter();return}
+    const note=$('#building');coming=true;note.textContent='디오라마 불러오는 중…'
+    load('campus-tour',null,k=>note.textContent=`디오라마 불러오는 중… ${Math.round(k*100)}%`).then(source=>{
+      if(!coming)return
+      note.textContent='디오라마 만드는 중…'
+      setTimeout(()=>{if(!coming)return;coming=false;tour.enter(source);note.hidden=true},40)
+    })
   }
-  const leave=()=>{if(!tour.on)return;tour.leave();light.refresh();$('#tour').hidden=true;sheet(true)}
+  let coming=false
+  const leave=()=>{if(coming){coming=false;$('#tour').hidden=true;sheet(true);return}if(!tour.on)return;tour.leave();light.refresh();$('#tour').hidden=true;sheet(true)}
   $('#leave').onclick=leave
   $('#go').onclick=()=>picking?begin():play()
   $('#again').onclick=begin
@@ -1141,7 +1154,7 @@ float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(m
   addEventListener('keydown',e=>{
     if(e.code==='Tab'&&running){e.preventDefault();if(!e.repeat)picker(!open);return}
     const n=+(/^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1]||0)
-    if(tour.on){if(e.code==='Escape')leave();return}
+    if(tour.on||coming){if(e.code==='Escape')leave();return}
     if(!running){if(n===roles.length+1&&picking&&!start.hidden)tourOpen();if(n&&roles[n-1]&&picking&&!start.hidden)setRole(roles[n-1]);return}
     if(n){if(n<=weapons.length)choose(n-1);if(open)picker(false);return}
     if(open){if(e.code==='Escape')picker(false);return}
@@ -1246,8 +1259,11 @@ float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(m
   }
   function frame(now){
     requestAnimationFrame(frame)
+    // Behind the menus half the pictures will do, which keeps a phone cool.
+    if(touch&&!running&&!tour.on&&now-prev<30)return
     const real=(now-prev)/1000,dt=min(.05,real);prev=now
     if(tour.on){tour.frame(now,dirty);return}
+    if(unseen.length&&!start.hidden&&picking&&!begun)portrait()
     slowmo=max(0,slowmo-real)
     // The crosshair sits where shots go.
     {const free=refused&&!locked&&cursor;$('#aim').style.transform=free?`translate(${cursor.x-innerWidth/2}px,${cursor.y-innerHeight/2}px)`:''}
@@ -1261,7 +1277,7 @@ float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(m
     light.reach(lift);camera.far=(few?800:480)+lift*480;camera.updateProjectionMatrix()
     light.update(camera.position,now);campus.shine(light.night,now,canvas.height)
     if(dirty)resize()
-    if(now-thinned>150){thinned=now;campus.thin(camera.position,60,sight*(1+lift*.95))}
+    if(now-thinned>150){thinned=now;campus.thin(camera.position,touch?34:60,sight*(1+lift*.95))}
     composer&&quality===1?composer.render():renderer.render(scene,camera)
     // Trade resolution for speed when the frame rate stays low.
     fps+=(1/max(.001,real)-fps)*.05
@@ -1285,19 +1301,18 @@ float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(m
     drawMe();view(0);light.update(camera.position,1e6)
     renderer.render(scene,camera)
     scene.remove(spare,...spares);for(const o of shy)o.visible=false
-    // Portraits for the role cards, taken on campus.
-    const was=role,fov=camera.fov
+  }
+  // Portraits for the role cards, taken on campus one at a time behind the first screen.
+  const unseen=roles.map((r,i)=>[r,i])
+  function portrait(){
+    const [r,i]=unseen.shift(),was=role,held=weapon,fov=camera.fov,aspect=camera.aspect,h=min(canvas.height*.92,canvas.width*220/260),w=h*260/220,turned=me.yaw
     crowd.alone(true)
-    const h=min(canvas.height*.92,canvas.width*220/260),w=h*260/220
-    camera.fov=2*Math.atan(Math.tan(PI*13/180)*.92*canvas.height/h)*180/PI;camera.updateProjectionMatrix()
-    roles.forEach((r,i)=>{
-      setRole(r);choose([0,1,1][i]);me.yaw=PI+.35;drawMe();crowd.update(0,me.x,me.z)
-      camera.position.set(me.x+.1,me.y+1.35,me.z-4.6);camera.lookAt(me.x,me.y+1.12,me.z);campus.thin(camera.position)
-      renderer.render(scene,camera)
-      const c=$('#roles').children[i].firstChild
-      c.getContext('2d').drawImage(canvas,(canvas.width-w)/2,(canvas.height-h)/2,w,h,0,0,260,220)
-    })
-    camera.fov=fov;camera.updateProjectionMatrix();me.yaw=0;crowd.alone(false);setRole(was)
+    camera.fov=2*Math.atan(Math.tan(PI*13/180)*.92*canvas.height/h)*180/PI;camera.aspect=canvas.width/canvas.height;camera.updateProjectionMatrix()
+    setRole(r);choose([0,1,1][i]);me.yaw=PI+.35;drawMe();crowd.update(0,me.x,me.z)
+    camera.position.set(me.x+.1,me.y+1.35,me.z-4.6);camera.lookAt(me.x,me.y+1.12,me.z);campus.thin(camera.position)
+    renderer.render(scene,camera)
+    $('#roles').children[i].firstChild.getContext('2d').drawImage(canvas,(canvas.width-w)/2,(canvas.height-h)/2,w,h,0,0,260,220)
+    camera.fov=fov;camera.aspect=aspect;camera.updateProjectionMatrix();me.yaw=turned;crowd.alone(false);setRole(was);choose(held);crowd.update(0,me.x,me.z,0,0,camera);thinned=0
   }
   requestAnimationFrame(frame)
   $('#go').disabled=false;sheet(true)

@@ -38,7 +38,7 @@ function raster(mesh,lift){
   }
 }
 // Soft contact shade under trees and buildings, as in the diorama.
-function shade(meshes){
+function shade(meshes,shadows){
   const c=document.createElement('canvas');c.width=c.height=2048
   const ctx=c.getContext('2d')
   ctx.fillStyle='#fff';ctx.fillRect(0,0,2048,2048)
@@ -98,8 +98,15 @@ export function sparse(geo,keep,swell){
   }
   return out
 }
-export function world(){
-  const model=campus(),group=new T.Group(),polys=new Map(buildings.map(b=>[b[0],b[2]]))
+const weigh=list=>list.reduce((n,m)=>n+m.geometry.attributes.position.count,0)
+export const grid={heights,w:NX}
+// Everything a finished campus consists of, built from scratch.
+export const built=()=>({model:campus(),glows,shadows,routes:routeLines})
+// Runs to the end at once. `raise` gives way between the buildings, so that a page can stay
+// responsive; `source` is a campus read from a file; a coarse one is cut into larger cells.
+export function world(source,coarse){const job=raise(source,coarse);let r;while(!(r=job.next()).done);return r.value}
+export function* raise(source=built(),coarse=false){
+  const {model,glows,shadows,routes}=source,group=new T.Group(),polys=new Map(buildings.map(b=>[b[0],b[2]]))
   const parts=new Map(),still=[],woods=[]
   for(const m of model.children){
     if(m.isInstancedMesh){woods.push(m);continue}
@@ -110,6 +117,8 @@ export function world(){
     parts.get(key).push(m)
   }
   const soil=still.find(m=>m.name==='남산 자락 · ground')
+  if(source.heights)heights.set(source.heights)
+  else{
   raster(soil,99)
   for(let j=0;j<NZ;j++)for(let i=0;i<NX;i++)if(Number.isNaN(heights[i+NX*j])){
     const x=min(329,max(-269,X0+i*CELL)),z=min(269,max(-299,Z0+j*CELL)),h=grade(x,z)
@@ -117,13 +126,15 @@ export function world(){
   }
   for(const m of still)if(m!==soil&&!/lamp|성상|가을 숲/.test(m.name))raster(m,m.name.endsWith('ground')?1.6:.95)
   for(const m of model.children)if(/^(대운동장|만해광장) · solid/.test(m.name))raster(m,.6)
+  }
+  yield .1
 
   const skin=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,flatShading:true}),night={value:0},bulbs=[]
   skin.onBeforeCompile=s=>{
     s.uniforms.night=night
     s.fragmentShader='uniform float night;\n'+s.fragmentShader.replace('#include <emissivemap_fragment>',`if(night>0.&&vColor.a<.9)totalEmissiveRadiance+=night*(vColor.a<.42?mix(vec3(1.05,.66,.27),vec3(.8,.85,.8),step(.3,vColor.a))*(.55+vColor.a):vColor.a<.6?vColor.rgb*1.4+vec3(.2,.12,.04):vColor.rgb*.75);`)
   }
-  if(typeof document!=='undefined')shade(still.filter(m=>m.name.endsWith('ground')))
+  if(typeof document!=='undefined')shade(still.filter(m=>m.name.endsWith('ground')),shadows)
   for(const m of still){
     m.geometry.deleteAttribute('normal')
     m.material.flatShading=true
@@ -146,14 +157,17 @@ export function world(){
     }
     for(const l of by.values())jobs.push(['캠퍼스 도로',l])
   }
+  let done=0;const work=jobs.reduce((n,j)=>n+weigh(j[1]),0)
   for(const [name,list] of jobs){
     const poly=polys.get(name)??null
-    const s=new Structure(name,list,{poly,ground:groundAt,size:poly?3.2:2.2,height:poly?3.4:2.2})
+    const s=new Structure(name,list,{poly,ground:groundAt,size:coarse?poly?4:4.4:poly?3.2:2.2,height:coarse&&!poly?4.4:poly?3.4:2.2})
     s.mesh=new T.Mesh(s.geometry,skin)
     s.mesh.name=name;s.mesh.castShadow=s.mesh.receiveShadow=true;s.mesh.matrixAutoUpdate=false
-    for(const m of list)m.geometry.dispose()
     group.add(s.mesh);structures.push(s)
+    done+=weigh(list);for(const m of list){m.geometry.dispose();m.geometry=null}
+    yield .1+.8*done/work
   }
+  yield .92
   // Regroup trees by zone so that those out of view are skipped.
   const trees=[],matrix=new T.Matrix4(),tint=new T.Color(),grid=new Map()
   for(const m of woods){
@@ -237,12 +251,12 @@ export function world(){
       const d=b.center.distanceTo(p)-b.radius,steps=m.userData.steps
       m.visible=d<reach*k
       if(steps){const g=steps[d<22*min(1,k)?0:d<75*min(1,k)?1:2];if(m.geometry!==g)m.geometry=g}
-      if(s&&s.far!==s.geometry){const q=s.box.distanceToPoint(p)/min(1,k),g=q>near*2.4?s.distant:q>near?s.far:s.geometry;if(m.geometry!==g)m.geometry=g}
+      if(s&&s.far!==s.geometry){const q=s.box.distanceToPoint(p)/min(1,k)*(s.poly?1:near/60),g=q>near*2.4?s.distant:q>near?s.far:s.geometry;if(m.geometry!==g)m.geometry=g}
     }
   }
   for(const [m] of halo.parts)group.add(m)
   return {
-    group,thin,shine,structures,statue,buildings:blockers,trees,routes:routeLines,border,groundAt,
+    group,thin,shine,structures,statue,buildings:blockers,trees,routes,border,groundAt,
     treesNear(x,z,r){
       const out=[]
       for(let i=floor((x-r)/8);i<=floor((x+r)/8);i++)for(let k=floor((z-r)/8);k<=floor((z+r)/8);k++)
