@@ -3,7 +3,7 @@ import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js'
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js'
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js'
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js'
-import {raise,lighting,bounds,groundAt,buddha} from './world.js'
+import {raise,lighting,inTurn,bounds,groundAt,buddha} from './world.js'
 import {effects,sounds,block,join,paint} from './fx.js'
 import {people} from './people.js'
 import overview from './overview.jpg'
@@ -93,7 +93,11 @@ let picker=()=>{}
 async function boot(campus){
   const sound=sounds()
   scene.add(campus.group)
-  const light=lighting(scene,renderer,touch?1536:2048),fx=effects(scene,groundAt)
+  // Nothing in the campus ever moves as a whole, so its places are worked out only this once.
+  campus.group.updateMatrixWorld(true);campus.group.updateMatrixWorld=()=>{}
+  renderer.setOpaqueSort(inTurn)
+  campus.casting.due=()=>renderer.shadowMap.needsUpdate;scene.onAfterRender=campus.whole
+  const light=lighting(scene,renderer,touch?1536:2048,touch?16:9),fx=effects(scene,groundAt)
   const crowd=people(scene,campus,touch?140:340),traffic=makeCars(scene,campus,touch?6:10,touch?10:18),buzz=n=>{if(touch)try{navigator.vibrate?.(n)}catch{}}
   const total=campus.buildings.length
   const me={x:21,y:0,z:-7,vy:0,vx:0,vz:0,yaw:0,phase:0,amp:0,jumps:0,ground:true}
@@ -1039,29 +1043,31 @@ float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(m
     ctx.setTransform(1,0,0,1,160,160);ctx.beginPath();ctx.moveTo(0,-13);ctx.lineTo(9,10);ctx.lineTo(0,5);ctx.lineTo(-9,10);ctx.closePath()
     ctx.fillStyle='#fff';ctx.strokeStyle='#241a18';ctx.lineWidth=4;ctx.stroke();ctx.fill()
   }
+  // Writing the same text again would make the browser lay the page out for nothing.
+  const say=(q,t)=>{const e=$(q);if(e.textContent!==(t=String(t)))e.textContent=t}
   let hudTick=0
   function hud(dt){
     if((hudTick-=dt)>0)return
     hudTick=.1
-    $('#score').textContent=money(score)
-    const sec=max(0,Math.ceil(left));$('#clock').textContent=timed?floor(sec/60)+':'+String(sec%60).padStart(2,'0'):'자유';$('#clock').classList.toggle('late',timed&&left<30)
-    $('#now').textContent=gradeOf(wrecked)[1]
-    $('#combo').hidden=combo<5;$('#combo b').textContent=combo;$('#combo span').textContent='콤보 · 점수 ×'+mult()
-    if(mission){$('#mission b').textContent=mission.text;$('#mission small').textContent=`${min(progress,mission.n)} / ${mission.n}`;$('#mission i').style.width=min(100,progress/mission.n*100)+'%'}
+    say('#score',money(score))
+    const sec=max(0,Math.ceil(left));say('#clock',timed?floor(sec/60)+':'+String(sec%60).padStart(2,'0'):'자유');$('#clock').classList.toggle('late',timed&&left<30)
+    say('#now',gradeOf(wrecked)[1])
+    $('#combo').hidden=combo<5;say('#combo b',combo);say('#combo span','콤보 · 점수 ×'+mult())
+    if(mission){say('#mission b',mission.text);say('#mission small',`${min(progress,mission.n)} / ${mission.n}`);$('#mission i').style.width=min(100,progress/mission.n*100)+'%'}
     ;[...$('#slots').children].forEach((b,i)=>{const w=weapons[i];if(w.wait>.4)b.lastChild.style.height=clamp(((ready[w.id]||0)-time)/w.wait,0,1)*100+'%'})
-    $('#wrecked').textContent=razed+' / '+total;$('#term').textContent=termName(term)
-    $('#hits').textContent=hits+'번'
+    say('#wrecked',razed+' / '+total);say('#term',termName(term))
+    say('#hits',hits+'번')
     $('#gauge i').style.width=power+'%'
     $('#special').classList.toggle('ready',power>=100)
     $('#special').style.setProperty('--full',floor(power)+'%')
-    $('#special span').textContent=touch?role.sign:power>=100?'Q · '+role.special:role.special+' '+floor(power)+'%'
+    say('#special span',touch?role.sign:power>=100?'Q · '+role.special:role.special+' '+floor(power)+'%')
     let s=null,near=30
     for(const b of campus.buildings){
       const d=hypot(max(b.box.min.x-me.x,0,me.x-b.box.max.x),max(b.box.min.z-me.z,0,me.z-b.box.max.z))
       if(d<near){near=d;s=b}
     }
     $('#place').hidden=!s
-    if(s){$('#place b').textContent=s.name;$('#place i').style.width=max(0,100-s.ruin/.7*100)+'%';$('#place small').textContent=s.fallen?'철거 완료':'남은 내구도 '+max(0,floor(100-s.ruin/.7*100))+'%'}
+    if(s){say('#place b',s.name);$('#place i').style.width=max(0,100-s.ruin/.7*100)+'%';say('#place small',s.fallen?'철거 완료':'남은 내구도 '+max(0,floor(100-s.ruin/.7*100))+'%')}
     drawMap()
   }
 
@@ -1189,6 +1195,10 @@ float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(m
     Object.assign(me,{x:21,z:-7,vx:0,vy:0,vz:0});me.y=campus.floorAt(me.x,me.z,60)
     yaw=.05;pitch=-.06;light.refresh()
   }
+  // Phones may take the graphics chip away from a page in the background. Nothing is drawn until it
+  // is back, and the shadows are then drawn anew.
+  canvas.addEventListener('webglcontextlost',()=>{if(running)pause()})
+  canvas.addEventListener('webglcontextrestored',()=>{light.refresh();dirty=true})
   // Touch: the left part of the screen moves, the rest looks. The buttons can be held and
   // dragged, so that one thumb fires and aims at once.
   if(touch){

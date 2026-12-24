@@ -2,7 +2,7 @@
 // trees that can be felled, and the light.
 import * as T from 'three'
 import {buildings,campus as border} from './campus/footprints.js'
-import {Structure,share} from './smash.js'
+import {Structure,share,compact} from './smash.js'
 const {floor,ceil,min,max,abs,hypot}=Math
 
 export const bounds={x0:-250,x1:350,z0:-262,z1:258}
@@ -95,11 +95,17 @@ export function sparse(geo,keep,swell){
   }
   return out
 }
-// Lets equal corners of neighbouring faces be worked out once.
+// Keeps equal corners of neighbouring faces once.
 function index(g){
   const c=g.attributes.color.array,n=c.length/3,k=new Uint32Array(n)
   for(let i=0;i<n;i++)k[i]=c[i*3]*1023<<20|c[i*3+1]*1023<<10|c[i*3+2]*1023
-  g.setIndex(new T.BufferAttribute(share(g.attributes.position.array,k),1))
+  const {own,index}=compact(share(g.attributes.position.array,k))
+  for(const [name,a] of Object.entries(g.attributes)){
+    const w=a.itemSize,o=new Float32Array(own.length*w)
+    for(let i=0;i<own.length;i++)for(let j=0;j<w;j++)o[i*w+j]=a.array[own[i]*w+j]
+    g.setAttribute(name,new T.BufferAttribute(o,w))
+  }
+  g.setIndex(new T.BufferAttribute(index,1))
 }
 const weigh=list=>list.reduce((n,m)=>n+m.geometry.attributes.position.count,0)
 export const grid={heights,w:NX}
@@ -250,14 +256,28 @@ export function* raise(source,coarse=false){
   function thin(p,near=60,k=1){
     for(const [m,b,reach,s] of drawn){
       const d=b.center.distanceTo(p)-b.radius,steps=m.userData.steps
+      m.userData.turn=1+max(0,floor(d/40))+(m.name.endsWith('ground')?3:0)
       m.visible=d<reach*k
       if(steps){const g=steps[d<22*min(1,k)?0:d<75*min(1,k)?1:2];if(m.geometry!==g)m.geometry=g}
       if(s&&s.far!==s.geometry){const q=s.box.distanceToPoint(p)/min(1,k)*(s.poly?1:near/60),g=q>near*2.4?s.distant:q>near?s.far:s.geometry;if(m.geometry!==g)m.geometry=g}
     }
   }
+  // The shadow map needs no window frames: while it is drawn, the meshes stand in as their light
+  // versions. The renderer asks this object to pick its level of detail after the campus has been
+  // listed for the picture and before the shadows are, which is just the moment to change them.
+  const cue=new T.Object3D(),swapped=[],casting={due:()=>false};cue.isLOD=true;cue.autoUpdate=true
+  cue.update=()=>{
+    if(swapped.length||!casting.due())return
+    for(const [m,,,s] of drawn){
+      const g=s?coarse?s.distant:s.far:m.userData.steps?.[1]
+      if(m.visible&&m.castShadow&&g&&m.geometry!==g&&m.geometry!==m.userData.steps?.[2]){swapped.push([m,m.geometry]);m.geometry=g}
+    }
+  }
+  const whole=()=>{for(const [m,g] of swapped)m.geometry=g;swapped.length=0}
+  group.add(cue)
   for(const [m] of halo.parts)group.add(m)
   return {
-    group,thin,shine,structures,statue,buildings:blockers,trees,routes,border,groundAt,
+    casting,whole,group,thin,shine,structures,statue,buildings:blockers,trees,routes,border,groundAt,
     treesNear(x,z,r){
       const out=[]
       for(let i=floor((x-r)/8);i<=floor((x+r)/8);i++)for(let k=floor((z-r)/8);k<=floor((z+r)/8);k++)
@@ -275,7 +295,16 @@ export function* raise(source,coarse=false){
   }
 }
 
-export function lighting(scene,renderer,fine=2048){
+// Everything stands at the origin of the scene, so the renderer cannot tell near from far. Drawing
+// near things first, and the ground after the buildings, spares the chip pixels nobody sees.
+export const inTurn=(a,b)=>a.groupOrder-b.groupOrder||a.renderOrder-b.renderOrder||(a.object.userData.turn||0)-(b.object.userData.turn||0)||a.material.id-b.material.id||a.id-b.id
+// The two lights of explosions are off most of the time and then cost nothing.
+{
+  const k='lights_fragment_begin',s=T.ShaderChunk[k],at=s.indexOf('pointLight = pointLights[ i ];'),end=s.indexOf('RE_Direct(',at),stop=s.indexOf(';',end)+1,cut=at+'pointLight = pointLights[ i ];'.length
+  if(at>0&&end>0)T.ShaderChunk[k]=s.slice(0,cut)+'if(pointLight.color.r+pointLight.color.g+pointLight.color.b>0.){'+s.slice(cut,stop)+'}'+s.slice(stop)
+}
+
+export function lighting(scene,renderer,fine=2048,stride=9){
   const sun=new T.DirectionalLight(0xffe3bb,3.1),dir=new T.Vector3(.62,.72,-.5).normalize()
   const sky=new T.HemisphereLight(0xcfe0ff,0xdfb79d,1.75);scene.add(sun,sun.target,sky)
   const fill=new T.DirectionalLight(0xffe2c4,.6);fill.position.set(-.5,.35,1);scene.add(fill)
@@ -286,12 +315,12 @@ export function lighting(scene,renderer,fine=2048){
   const haze=new T.Color(0xf4dfc6)
   scene.fog=new T.Fog(haze,100,345);scene.background=haze
   const dome=new T.Mesh(new T.SphereGeometry(430,24,16),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,uniforms:{low:{value:new T.Vector3(.904,.737,.565)},up:{value:new T.Vector3(.33,.55,.83)}},
-    vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    vertexShader:'varying vec3 d;void main(){d=position;gl_Position=(projectionMatrix*modelViewMatrix*vec4(position,1.)).xyww;}',
     fragmentShader:`varying vec3 d;uniform vec3 low,up;void main(){float h=normalize(d).y;
 vec3 c=mix(low,up,smoothstep(-.02,.55,h));gl_FragColor=vec4(c,1.);
 #include <colorspace_fragment>
 }`}))
-  dome.renderOrder=-1;dome.frustumCulled=false;scene.add(dome)
+  dome.renderOrder=1;dome.frustumCulled=false;scene.add(dome)
   let last=0,lx=1e9,lz=1e9,stale=true
   let wide=0,night=0
   // Day, sunset, night and dawn: sun colour and strength, sky light, haze, upper sky.
@@ -314,7 +343,7 @@ vec3 c=mix(low,up,smoothstep(-.02,.55,h));gl_FragColor=vec4(c,1.);
     // Only the still world casts mapped shadows, so the map is redrawn when it changes.
     update(p,now){
       dome.position.copy(p)
-      if(!(stale||hypot(p.x-lx,p.z-lz)>9)||now-last<1000)return
+      if(!(stale||hypot(p.x-lx,p.z-lz)>stride)||now-last<1000)return
       last=now;lx=p.x;lz=p.z;stale=false
       sun.target.position.set(p.x,min(p.y,groundAt(p.x,p.z)+6),p.z);sun.position.copy(sun.target.position).addScaledVector(dir,210)
       renderer.shadowMap.needsUpdate=true

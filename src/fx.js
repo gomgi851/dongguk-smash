@@ -106,17 +106,18 @@ vec3 transformed=at+r;`)
 #include <colorspace_fragment>
 }`}))
     points.frustumCulled=false;points.renderOrder=hot?6:5;scene.add(points)
+    points.visible=false
     let next=0,load=0
     return {
       // Overlapping clouds are costly: once they cover the screen several times, fewer are added.
       add(o){const most=4*limit.ease*view.value**2;if(load>most&&random()>most/load)return;Object.assign(bits[next],o);next=(next+1)%N},
       update(dt,eye){
-        load=0
-        for(let i=0;i<N;i++){
-          const b=bits[i]
-          if(b.t>=b.life){ds[i]=0;continue}
+        // Only what is in the air is written, one after the other, and sent.
+        load=0;let i=0
+        for(const b of bits){
+          if(b.t>=b.life)continue
           b.t+=dt
-          if(b.t<0||b.t>=b.life){ds[i]=0;continue}
+          if(b.t<0||b.t>=b.life)continue
           const k=b.t/b.life,slow=max(0,1-dt*(b.drop?.5:1.6))
           b.u*=slow;b.v=b.v*slow-(b.drop||0)*dt;b.w*=slow
           b.x+=b.u*dt;b.y+=b.v*dt;b.z+=b.w*dt
@@ -124,8 +125,10 @@ vec3 transformed=at+r;`)
           dc[i*4]=b.r;dc[i*4+1]=b.g;dc[i*4+2]=b.b;dc[i*4+3]=b.a*(1-k)*min(1,k*(hot?30:8))
           ds[i]=b.size*(hot?1-.6*k:.6+1.5*k)
           if(eye){const d=(b.x-eye.x)*look.x+(b.y-eye.y)*look.y+(b.z-eye.z)*look.z;if(d>0)load+=.6*min(200,ds[i]*view.value/max(1,d))**2}
+          i++
         }
-        for(const a of ['position','tint','size'])g.attributes[a].needsUpdate=true
+        g.setDrawRange(0,i);points.visible=i>0
+        if(i)for(const k of ['position','tint','size']){const a=g.attributes[k];a.clearUpdateRanges();a.addUpdateRange(0,i*a.itemSize);a.needsUpdate=true}
       },
       clear(){for(const b of bits)b.t=b.life}
     }
@@ -241,7 +244,7 @@ vec3 transformed=at+r;`)
       w.a.material.uniforms.a.value=.8*(1-k);w.b.material.opacity=.55*(1-k)
       if(k===1)w.a.visible=w.b.visible=false
     }
-    for(const l of flashes)l.intensity*=max(0,1-dt*8)
+    for(const l of flashes)l.intensity=l.intensity<.4?0:l.intensity*max(0,1-dt*8)
   }
   function clear(){
     while(flying.length)drop()

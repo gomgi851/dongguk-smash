@@ -29,6 +29,15 @@ export function share(pos,col,start=null){
   return out
 }
 
+// Keeps every shared corner once: `own` lists the vertices to keep, `index` the corners of all faces.
+export function compact(same){
+  const n=same.length,index=new Uint32Array(n),own=new Uint32Array(n);let size=0
+  for(let i=0;i<n;i++)if(same[i]===i){own[size]=i;index[i]=size++}else index[i]=index[same[i]]
+  return {own:own.slice(0,size),index:narrow(index,size)}
+}
+// Two bytes a corner are enough for most meshes.
+const narrow=(index,size)=>size<65535?Uint16Array.from(index):index
+
 export class Structure{
   // poly is the footprint of a building; without one the structure is a prop, which
   // breaks but neither blocks the player nor carries load.
@@ -124,34 +133,39 @@ export class Structure{
     const start=this.start=new Int32Array(count+1)
     for(let t=0;t<n;t++)start[I[t]+1]++
     for(let c=0;c<count;c++)start[c+1]+=start[c]
-    const at=start.slice(),pos=new Float32Array(n*9),col32=new Uint32Array(n*3),col=new Uint8Array(col32.buffer)
+    const at=start.slice(),pos=new Float32Array(n*9),col32=new Uint32Array(n*3)
     for(let t=0;t<n;t++){
       const e=at[I[t]]++,a=e*9,b=t*9
       for(let v=0;v<9;v++)pos[a+v]=P[b+v]
       col32[e*3]=col32[e*3+1]=col32[e*3+2]=C[t]
     }
-    this.pos=pos;this.col=col
+    // The corners of a cell lie together, so blanking a cell still means one run of vertices.
+    const {own,index}=compact(share(pos,col32,start)),size1=own.length,P1=new Float32Array(size1*3),C1=new Uint32Array(size1)
+    for(let i=0;i<size1;i++){const e=own[i];P1[i*3]=pos[e*3];P1[i*3+1]=pos[e*3+1];P1[i*3+2]=pos[e*3+2];C1[i]=col32[e]}
+    const first1=this.first=new Int32Array(count+1)
+    for(let c=0,i=0;c<=count;c++){while(i<size1&&own[i]<start[c]*3)i++;first1[c]=i}
+    this.faces=n;this.pos=P1;this.col=new Uint8Array(C1.buffer);this.index=index
     const geo=new T.BufferGeometry()
-    this.attr=new T.BufferAttribute(pos,3)
+    this.attr=new T.BufferAttribute(P1,3)
     this.attr.setUsage(T.DynamicDrawUsage)
     geo.setAttribute('position',this.attr)
-    geo.setAttribute('color',new T.BufferAttribute(col,4,true))
+    geo.setAttribute('color',new T.BufferAttribute(this.col,4,true))
     geo.boundingBox=this.box.clone()
     geo.boundingSphere=this.box.getBoundingSphere(new T.Sphere())
     this.geometry=geo
-    const same=share(pos,col32,start);geo.setIndex(new T.BufferAttribute(same,1))
+    geo.setIndex(new T.BufferAttribute(index,1))
     // Seen from afar, fittings smaller than a hand's breadth are left out. Both versions share
     // the same vertices, so damage shows in either.
-    const area=new Float32Array(n);let some=0,few=0
+    const area=new Float32Array(n);let some=0
     for(let t=0;t<n;t++){
       const q=t*9,ax=pos[q+3]-pos[q],ay=pos[q+4]-pos[q+1],az=pos[q+5]-pos[q+2],bx=pos[q+6]-pos[q],by=pos[q+7]-pos[q+1],bz=pos[q+8]-pos[q+2]
       const x=ay*bz-az*by,y=az*bx-ax*bz,z=ax*by-ay*bx,a=area[t]=Math.sqrt(x*x+y*y+z*z)
-      if(a>.12){some++;if(a>.7)few++}
+      if(a>.12)some++
     }
     this.far=this.distant=geo
     const light=(least,size)=>{
-      const list=new Uint32Array(size*3)
-      for(let t=0,e=0;t<n;t++)if(area[t]>least){list[e++]=same[t*3];list[e++]=same[t*3+1];list[e++]=same[t*3+2]}
+      const list=new index.constructor(size*3)
+      for(let t=0,e=0;t<n;t++)if(area[t]>least){list[e++]=index[t*3];list[e++]=index[t*3+1];list[e++]=index[t*3+2]}
       const far=new T.BufferGeometry()
       far.setAttribute('position',this.attr);far.setAttribute('color',geo.attributes.color)
       far.setIndex(new T.BufferAttribute(list,1))
@@ -159,7 +173,11 @@ export class Structure{
       return far
     }
     if(some>n*.15&&some<n*.85)this.far=this.distant=light(.12,some)
-    if(few>n*.1&&few<n*.7)this.distant=light(.7,few)
+    // Finely carved halls have few large faces, so they keep somewhat smaller ones too.
+    for(const least of [.7,.45,.3,.2]){
+      let few=0;for(let t=0;t<n;t++)if(area[t]>least)few++
+      if(few>n*.1){if(few<n*.7&&few<some*.9)this.distant=light(least,few);break}
+    }
   }
   // Marks what is standing: shell cells, plus the mass between the ground and the roof.
   fill(){
@@ -284,13 +302,18 @@ export class Structure{
       this.occ[c]=0
       if(!this.poly)this.touched.add(c%L)
       if(this.solid[c]){this.dead++;this.layer[floor(c/L)]--}
-      const a=this.start[c]*9,b=this.start[c+1]*9
+      const a=this.first[c]*3,b=this.first[c+1]*3
       if(b>a){
-        const slice=this.pos.slice(a,b)
-        this.saved.push([a,slice])
-        this.pos.fill(0,a,b)
+        // The pieces fly apart, so each face gets corners of its own.
+        const {pos,col,index}=this,from=this.start[c]*3,n=this.start[c+1]*3-from,p=new Float32Array(n*3),q=new Uint8Array(n*4)
+        for(let i=0;i<n;i++){
+          const v=index[from+i],e=i*3,g=v*3,h=i*4,k=v*4
+          p[e]=pos[g];p[e+1]=pos[g+1];p[e+2]=pos[g+2];q[h]=col[k];q[h+1]=col[k+1];q[h+2]=col[k+2];q[h+3]=col[k+3]
+        }
+        this.saved.push([a,pos.slice(a,b)])
+        pos.fill(0,a,b)
         this.attr.addUpdateRange(a,b-a)
-        out.push([c,slice,this.col.subarray(a/9*12,b/9*12)])
+        out.push([c,p,q])
       }else out.push([c,null,null])
     }
     this.attr.needsUpdate=true

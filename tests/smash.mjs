@@ -7,7 +7,7 @@ console.log('campus',Math.round(performance.now()-t),'ms')
 assert.equal(w.buildings.length,32)
 let cells=0,tris=0
 for(const s of w.structures){
-  tris+=s.pos.length/9;cells+=s.total
+  tris+=s.faces;cells+=s.total
   if(s.poly){
     assert.ok(s.total>5,s.name+' has no mass')
     assert.deepEqual(s.collapse(),[],s.name+' must stand untouched')
