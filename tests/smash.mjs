@@ -1,7 +1,8 @@
 // Runs the destruction rules on the real campus geometry, without a browser.
 import assert from 'node:assert/strict'
 import {world,groundAt,buddha} from '../src/world.js'
-const t=performance.now(),w=world()
+import {built} from '../src/scratch.js'
+const t=performance.now(),w=world(built())
 console.log('campus',Math.round(performance.now()-t),'ms')
 assert.equal(w.buildings.length,32)
 let cells=0,tris=0

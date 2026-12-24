@@ -14,6 +14,21 @@ export function insidePoly(x,z,pts){
 // Room for cutting one triangle at the planes of the grid, axis by axis.
 const room=()=>new Float64Array(3*24),work=[0,1,2].map(()=>[room(),room(),room()]),first=room()
 
+// For every vertex the first equal one shortly before it, so that a graphics chip need not work
+// out the same corner again. `start` gives the first triangle of each run that stands by itself.
+export function share(pos,col,start=null){
+  const n=pos.length/3,out=new Uint32Array(n),bits=new Int32Array(pos.buffer,pos.byteOffset,pos.length),table=new Int32Array(8192).fill(-1)
+  let from=0,run=0,next=start?start[1]*3:n
+  for(let i=0,p=0;i<n;i++,p+=3){
+    while(i>=next&&i<n){from=next;run++;next=start[run+1]*3}
+    const x=bits[p],y=bits[p+1],z=bits[p+2];let h=Math.imul(x,73856093)^Math.imul(y,19349663)^Math.imul(z,83492791);h=(h^h>>>15)&8191
+    const e=table[h]
+    if(e>=from&&bits[e*3]===x&&bits[e*3+1]===y&&bits[e*3+2]===z&&col[e]===col[i])out[i]=e
+    else out[i]=table[h]=i
+  }
+  return out
+}
+
 export class Structure{
   // poly is the footprint of a building; without one the structure is a prop, which
   // breaks but neither blocks the player nor carries load.
@@ -124,6 +139,7 @@ export class Structure{
     geo.boundingBox=this.box.clone()
     geo.boundingSphere=this.box.getBoundingSphere(new T.Sphere())
     this.geometry=geo
+    const same=share(pos,col32,start);geo.setIndex(new T.BufferAttribute(same,1))
     // Seen from afar, fittings smaller than a hand's breadth are left out. Both versions share
     // the same vertices, so damage shows in either.
     const area=new Float32Array(n);let some=0,few=0
@@ -135,7 +151,7 @@ export class Structure{
     this.far=this.distant=geo
     const light=(least,size)=>{
       const list=new Uint32Array(size*3)
-      for(let t=0,e=0;t<n;t++)if(area[t]>least){list[e++]=t*3;list[e++]=t*3+1;list[e++]=t*3+2}
+      for(let t=0,e=0;t<n;t++)if(area[t]>least){list[e++]=same[t*3];list[e++]=same[t*3+1];list[e++]=same[t*3+2]}
       const far=new T.BufferGeometry()
       far.setAttribute('position',this.attr);far.setAttribute('color',geo.attributes.color)
       far.setIndex(new T.BufferAttribute(list,1))

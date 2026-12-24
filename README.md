@@ -88,4 +88,4 @@ http://127.0.0.1:4182 을 여세요. `docs/index.html`은 서버 없이 브라�
 
 ## 출처
 
-동국대학교와 관계없는 팬 게임이며 등장하는 인물과 사건은 허구입니다. 건물 윤곽과 길은 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)의 자료이고 `src/campus/footprints.js`는 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)을 따릅니다. 고도는 [AWS Terrain Tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)(Mapzen, USGS, NOAA)입니다. Three.js는 MIT([전문](docs/THREE-LICENSE.txt)), Neo둥근모는 [SIL OFL 1.1](src/fonts/LICENSE.txt)입니다.
+동국대학교와 관계없는 팬 게임이며 등장하는 인물과 사건은 허구입니다. 건물 윤곽과 길은 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)의 자료이고 `src/campus/footprints.js`는 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)을 따릅니다. 고도는 [AWS Terrain Tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)(Mapzen, USGS, NOAA)입니다. Three.js는 MIT([전문](docs/THREE-LICENSE.txt)), 휴대폰용 모형의 삼각형을 줄이는 데 쓴 [meshoptimizer](https://github.com/zeux/meshoptimizer)도 MIT, Neo둥근모는 [SIL OFL 1.1](src/fonts/LICENSE.txt)입니다.

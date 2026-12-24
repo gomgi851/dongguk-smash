@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {gunzipSync} from 'node:zlib'
-import {built,world,groundAt,buddha} from '../src/world.js'
+import {built} from '../src/scratch.js'
+import {world,groundAt,buddha} from '../src/world.js'
 import {unpack} from '../src/pack.js'
 const read=f=>unpack(new Uint8Array(gunzipSync(readFileSync(new URL(`../docs/${f}.bin`,import.meta.url)))))
 const statue=m=>m.children.filter(o=>o.name.startsWith(buddha.name)).reduce((n,o)=>n+o.geometry.attributes.position.count,0)

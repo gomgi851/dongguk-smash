@@ -3,12 +3,11 @@ import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js'
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js'
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js'
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js'
-import {built,raise,lighting,bounds,groundAt,buddha} from './world.js'
+import {raise,lighting,bounds,groundAt,buddha} from './world.js'
 import {effects,sounds,block,join,paint} from './fx.js'
 import {people} from './people.js'
 import overview from './overview.jpg'
 import {load,turns} from './load.js'
-import {makeTour} from './tour.js'
 import {roles,missions,gradeOf,TERMS,termName} from './roles.js'
 import {cars as makeCars} from './cars.js'
 const {sin,cos,PI,min,max,hypot,atan2,random,floor,abs}=Math
@@ -86,12 +85,12 @@ const told=k=>{const p=Math.round(k*100)+'%';$('#go').textContent='캠퍼스 짓
 requestAnimationFrame(()=>setTimeout(async()=>{
   try{
     const source=await load(touch?'campus-lite':'campus',self.parcel,k=>told(k*.4))
-    boot(await turns(raise(source||built(),touch),k=>told(.4+k*.5)))
+    await boot(await turns(raise(source||(await import('./scratch.js')).built(),touch),k=>told(.4+k*.5)))
   }catch(e){console.error(e);$('#go').textContent='불러오지 못했어요: '+e.message}
 }))
 
 let picker=()=>{}
-function boot(campus){
+async function boot(campus){
   const sound=sounds()
   scene.add(campus.group)
   const light=lighting(scene,renderer,touch?1536:2048),fx=effects(scene,groundAt)
@@ -1104,14 +1103,17 @@ float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(m
     open=on;$('#pick').hidden=!on;firing=false;letGo()
     if(on){if(document.pointerLockElement)document.exitPointerLock()}else if(running)lock()
   }
-  const tour=makeTour({renderer,canvas,resize,campus})
+  // The tour brings a campus of its own, so even its code waits for the first visit.
+  let tour={on:false,ready:false,crowd:null}
   tourOpen=()=>{
     start.hidden=true;$('#tour').hidden=false;$('#building').hidden=tour.ready
     // Let the notice show before the diorama is built.
     if(tour.ready){tour.enter();return}
     const note=$('#building');coming=true;note.textContent='디오라마 불러오는 중…'
-    load('campus-tour',null,k=>note.textContent=`디오라마 불러오는 중… ${Math.round(k*100)}%`).then(source=>{
+    load('campus-tour',null,k=>note.textContent=`디오라마 불러오는 중… ${Math.round(k*100)}%`).then(async source=>{
+      const {makeTour}=await import('./tour.js')
       if(!coming)return
+      if(!tour.enter)tour=makeTour({renderer,canvas,resize,campus})
       note.textContent='디오라마 만드는 중…'
       setTimeout(()=>{if(!coming)return;coming=false;tour.enter(source);note.hidden=true},40)
     })
@@ -1278,7 +1280,7 @@ float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(m
     light.update(camera.position,now);campus.shine(light.night,now,canvas.height)
     if(dirty)resize()
     if(now-thinned>150){thinned=now;campus.thin(camera.position,touch?34:60,sight*(1+lift*.95))}
-    composer&&quality===1?composer.render():renderer.render(scene,camera)
+    composer&&quality===1?composer.render():unsent.length?send():renderer.render(scene,camera)
     // Trade resolution for speed when the frame rate stays low.
     fps+=(1/max(.001,real)-fps)*.05
     if(quality===0&&running&&before>=0&&++frames>70&&(before||fps<50&&level<3)){
@@ -1299,6 +1301,8 @@ float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(m
     const spare=new T.Mesh(missileShape,meteorMat);scene.add(spare)
     fx.debris([{pos:new Float32Array(9).fill(-90),col:new Uint8Array(12),center:[0,-90,0],size:1,delay:0}],[0,-90,0],0);fx.update(.06,600)
     drawMe();view(0);light.update(camera.position,1e6)
+    // Browsers that can build shaders in the background do so meanwhile.
+    await renderer.compileAsync(scene,camera)
     renderer.render(scene,camera)
     scene.remove(spare,...spares);for(const o of shy)o.visible=false
   }
@@ -1314,9 +1318,16 @@ float a=(.12+.5*f*f)*(1.-.75*h)*(.85+.15*sin(h*70.-beat*7.));gl_FragColor=vec4(m
     $('#roles').children[i].firstChild.getContext('2d').drawImage(canvas,(canvas.width-w)/2,(canvas.height-h)/2,w,h,0,0,260,220)
     camera.fov=fov;camera.aspect=aspect;camera.updateProjectionMatrix();me.yaw=turned;crowd.alone(false);setRole(was);choose(held);crowd.update(0,me.x,me.z,0,0,camera);thinned=0
   }
+  // Sends the campus to the graphics chip a piece at a time, so that the first look around does
+  // not have to wait for all of it.
+  const unsent=[...campus.group.children].filter(o=>o.isMesh&&o.frustumCulled&&!o.isInstancedMesh)
+  function send(){
+    const m=unsent.pop(),was=m.visible;m.visible=true;m.frustumCulled=false
+    renderer.render(scene,camera);m.visible=was;m.frustumCulled=true
+  }
   requestAnimationFrame(frame)
-  $('#go').disabled=false;sheet(true)
-  window.smash={tour,aim,target,get cursor(){return cursor},set cursor(c){refused=true;cursor=c},scene,camera,fx,light,me,campus,crowd,traffic,damage,explode,settle,step,attack,choose,jump,special,roles,setRole,items,finish,begin,restore,renderer,get weapons(){return weapons},
+  $('#go').disabled=false;if(!tour.on&&!coming)sheet(true)
+  window.smash={get tour(){return tour},aim,target,get cursor(){return cursor},set cursor(c){refused=true;cursor=c},scene,camera,fx,light,me,campus,crowd,traffic,damage,explode,settle,step,attack,choose,jump,special,roles,setRole,items,finish,begin,restore,renderer,get weapons(){return weapons},
     set(o){if('yaw' in o)yaw=o.yaw;if('pitch' in o)pitch=o.pitch;if('power' in o)power=o.power;if('left' in o)left=o.left},
     get stats(){return {role:role.id,term,razed,cells:queue.reduce((a,q)=>a+q.cells.length,0),left,combo,best,mission:mission?.text,progress,done,queue:queue.length,yaw,pitch,locked,refused,firing,score,hits,wrecked,wrecks,power,fps,level,shown:crowd.shown,ratio:renderer.getPixelRatio(),calls:renderer.info.render.calls,triangles:renderer.info.render.triangles}}}
 }

@@ -1,11 +1,8 @@
 // Turns the diorama into a playable campus: a height map to walk on, breakable structures,
 // trees that can be felled, and the light.
 import * as T from 'three'
-import {campus} from './campus/model.js'
-import {glows} from './campus/mesh.js'
 import {buildings,campus as border} from './campus/footprints.js'
-import {grade,shadows,routeLines} from './campus/land.js'
-import {Structure} from './smash.js'
+import {Structure,share} from './smash.js'
 const {floor,ceil,min,max,abs,hypot}=Math
 
 export const bounds={x0:-250,x1:350,z0:-262,z1:258}
@@ -98,14 +95,18 @@ export function sparse(geo,keep,swell){
   }
   return out
 }
+// Lets equal corners of neighbouring faces be worked out once.
+function index(g){
+  const c=g.attributes.color.array,n=c.length/3,k=new Uint32Array(n)
+  for(let i=0;i<n;i++)k[i]=c[i*3]*1023<<20|c[i*3+1]*1023<<10|c[i*3+2]*1023
+  g.setIndex(new T.BufferAttribute(share(g.attributes.position.array,k),1))
+}
 const weigh=list=>list.reduce((n,m)=>n+m.geometry.attributes.position.count,0)
 export const grid={heights,w:NX}
-// Everything a finished campus consists of, built from scratch.
-export const built=()=>({model:campus(),glows,shadows,routes:routeLines})
 // Runs to the end at once. `raise` gives way between the buildings, so that a page can stay
-// responsive; `source` is a campus read from a file; a coarse one is cut into larger cells.
+// responsive; `source` is a campus from a file or from scratch; a coarse one is cut into larger cells.
 export function world(source,coarse){const job=raise(source,coarse);let r;while(!(r=job.next()).done);return r.value}
-export function* raise(source=built(),coarse=false){
+export function* raise(source,coarse=false){
   const {model,glows,shadows,routes}=source,group=new T.Group(),polys=new Map(buildings.map(b=>[b[0],b[2]]))
   const parts=new Map(),still=[],woods=[]
   for(const m of model.children){
@@ -121,7 +122,7 @@ export function* raise(source=built(),coarse=false){
   else{
   raster(soil,99)
   for(let j=0;j<NZ;j++)for(let i=0;i<NX;i++)if(Number.isNaN(heights[i+NX*j])){
-    const x=min(329,max(-269,X0+i*CELL)),z=min(269,max(-299,Z0+j*CELL)),h=grade(x,z)
+    const x=min(329,max(-269,X0+i*CELL)),z=min(269,max(-299,Z0+j*CELL)),h=source.grade(x,z)
     heights[i+NX*j]=Number.isFinite(h)?h:0
   }
   for(const m of still)if(m!==soil&&!/lamp|성상|가을 숲/.test(m.name))raster(m,m.name.endsWith('ground')?1.6:.95)
@@ -142,7 +143,7 @@ export function* raise(source=built(),coarse=false){
     if(kind==='lamp'||kind==='windows'||kind==='lantern')bulbs.push(m.material)
     // The ground itself needs no shadow of its own; that saves a third of the shadow pass.
     if(m.name.endsWith('ground'))m.castShadow=false
-    for(const o of m.name.endsWith('ground')&&m.geometry.attributes.position.count>9e4?tiles(m):[m]){o.matrixAutoUpdate=false;group.add(o)}
+    for(const o of m.name.endsWith('ground')&&m.geometry.attributes.position.count>9e4?tiles(m):[m]){if(!m.name.startsWith('남산 자락'))index(o.geometry);o.matrixAutoUpdate=false;group.add(o)}
   }
   const statue=still.filter(m=>m.name.startsWith(buddha.name))
   if(!statue.length)throw Error('The Buddha statue is missing')

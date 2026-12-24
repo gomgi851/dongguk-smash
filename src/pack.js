@@ -64,7 +64,9 @@ export function pack({model,glows,shadows,routes,heights},small=0,unit=1000){
   let at=4+text.length;for(const b of blocks){out.set(b,at);at+=b.length}
   return out
 }
-export function unpack(bytes){
+export function unpack(bytes){const job=unpacking(bytes);let r;while(!(r=job.next()).done);return r.value}
+// Gives way after every mesh, so that a page can stay responsive.
+export function* unpacking(bytes){
   const n=new DataView(bytes.buffer,bytes.byteOffset).getUint32(0,true),head=JSON.parse(new TextDecoder().decode(bytes.subarray(4,4+n)))
   if(head.format!==FORMAT)throw Error('Unknown campus file')
   let at=4+n;const unit=head.unit
@@ -92,12 +94,14 @@ export function unpack(bytes){
       g.setAttribute('position',new T.BufferAttribute(p,3));m=new T.Mesh(g,look);late.push([g,C])
     }
     m.name=o.name;m.castShadow=o.shadow;m.receiveShadow=true;model.add(m)
+    yield at/bytes.length
   }
   const pal=[0,1,2].map(()=>Float32Array.from(steps(head.colors,2),v=>(v/1020)**2))
   for(const [g,C] of late){
     const c=new Float32Array(C.length*9)
     for(let t=0,e=0;t<C.length;t++){const q=C[t],r=pal[0][q],s=pal[1][q],b=pal[2][q];for(let v=0;v<3;v++){c[e++]=r;c[e++]=s;c[e++]=b}}
     g.setAttribute('color',new T.BufferAttribute(c,3))
+    yield 1
   }
   let heights=null
   if(head.heights){
